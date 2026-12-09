@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111012">
+  <meta name="description" content="How AllCue handles app data, optional YouTube access, and connected services.">
+  <title>Privacy policy — AllCue</title>
+  <link rel="icon" href="../mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header shell">
+    <a class="brand" href="../index.html"><img src="../mark.svg" alt="" width="34" height="34">AllCue</a>
+    <nav aria-label="Main navigation">
+      <a href="../index.html">Home</a>
+      <a href="https://github.com/4ofl/allcue">GitHub</a>
+    </nav>
+  </header>
+  <main id="main" class="shell policy">
+    <div class="policy-title">
+      <h1>Privacy policy</h1>
+      <p>This policy describes how AllCue for Android and this website handle information. AllCue is maintained by 4ofl.</p>
+    </div>
+    <section id="youtube">
+      <h2>Connect YouTube</h2>
+      <p>When you choose Connect YouTube, Google asks for read-only YouTube access and your Google account email. AllCue uses the email to remember which account you selected and to request YouTube access for that account. Google handles authorization. AllCue’s Connect YouTube flow does not receive your Google password.</p>
+      <p>AllCue uses the YouTube Data API to read your channel ID, name, and profile image, and to display playlists you own, including private playlists available to your account. Playlist data includes IDs, titles, artwork, item counts, and entry information such as titles, owners, and dates when available. AllCue uses this data to present your connected channel and Library. The connection cannot edit your YouTube playlists.</p>
+      <p>The Android app sends the access token to Google over HTTPS when requesting authorized data. AllCue stores the selected email and the last fetched channel ID, name, and image URL in app-private Android preferences, excluded from Android backup and device transfer. The app requests playlist and playlist-entry data without HTTP caching. Artwork may be cached on the device.</p>
+      <p>If you use Listen Together while connected, the room service and other participants can see your room display name and optional profile image, which may come from your connected YouTube channel. The room service also receives a pseudonymous identifier. It does not receive your Google email, access token, or private YouTube playlist list from this connection.</p>
+      <p>AllCue does not sell Google user data or use it for advertising. AllCue uses YouTube API Services. Your use of those services is subject to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> and the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
+    </section>
+    <section id="disconnect">
+      <h2>Disconnect and delete data</h2>
+      <p>Open <strong>Settings → Account &amp; integrations → Disconnect</strong> for Connect YouTube. When Google confirms revocation, AllCue removes the saved connection and channel details from its preferences. You can also revoke access in your <a href="https://myaccount.google.com/connections">Google Account connections</a>. If you revoke there, clear AllCue’s app data to remove remaining local connection information. Clearing app data also removes other local app settings and library data.</p>
+      <p>For privacy questions, complaints, or requests to delete information held by the project, email <a href="mailto:abyperhaps@gmail.com">abyperhaps@gmail.com</a>.</p>
+    </section>
+    <section id="app">
+      <h2>Local library and connected services</h2>
+      <p>AllCue keeps information such as your library, playback history, downloaded tracks, and preferences on your device. When you use a catalog, lyrics provider, or configured audio source, it receives the searches or track identifiers needed to fulfill the request.</p>
+      <p>The separate YouTube Music sign-in uses a YouTube Music session for account-specific features and playback. If you connect Spotify, AllCue uses that connection to read playlists for import. If you enable Discord Rich Presence or scrobbling, AllCue sends current track information or listening history to the service you chose. You can manage connections and sharing in Account &amp; integrations.</p>
+      <p>Listen Together shares room membership and playback state with the room service and other participants so they can stay in sync. If you contact AllCue, the project receives your email address and any details you send.</p>
+    </section>
+    <section id="website">
+      <h2>This website</h2>
+      <p>These pages do not set cookies or run analytics scripts. The hosting provider may process standard request information, such as IP addresses, to serve and protect the site. Links to GitHub and other providers open services with their own privacy policies.</p>
+    </section>
+  </main>
+  <footer class="site-footer shell">
+    <p>AllCue by <a href="https://github.com/4ofl">4ofl</a></p>
+    <nav class="footer-links" aria-label="Footer navigation">
+      <a href="../index.html">AllCue home</a>
+      <a href="../terms/">Terms of service</a>
+    </nav>
+  </footer>
+</body>
+</html>
