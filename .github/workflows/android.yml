@@ -1,0 +1,110 @@
+name: Release AllCue
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump
+        type: choice
+        options: [patch, minor]
+        default: patch
+
+concurrency:
+  group: allcue-android-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.repository == '4ofl/allcue' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Choose version and generate notes
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$RUNNER_TEMP/allcue-tags"
+          python3 .github/scripts/allcue_release.py "$RUNNER_TEMP/allcue-tags" "$BUMP" "$RUNNER_TEMP/allcue-notes.md"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android build tools
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then
+            sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)"
+          fi
+          if [[ ! -x "$sdkmanager" ]]; then
+            echo "::error::Android SDK command-line tools were not found in $ANDROID_HOME."
+            exit 1
+          fi
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" "platforms;android-37.0" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+          chmod +x gradlew
+
+      - name: Run Android unit tests
+        run: ./gradlew :app:testDevDebugUnitTest -Pbitchord.bundleWear=false
+
+      - name: Build and verify signed Android APKs
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ALLCUE_KEYSTORE_BASE64 }}
+          ALLCUE_KEYSTORE_PASSWORD: ${{ secrets.ALLCUE_KEYSTORE_PASSWORD }}
+          ALLCUE_KEY_ALIAS: ${{ secrets.ALLCUE_KEY_ALIAS }}
+          ALLCUE_KEY_PASSWORD: ${{ secrets.ALLCUE_KEY_PASSWORD }}
+          SIGNING_CERT_SHA256: ${{ vars.ALLCUE_SIGNING_CERT_SHA256 }}
+          VERSION: ${{ steps.version.outputs.version }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          : "${KEYSTORE_BASE64:?Set the release keystore secret}"
+          : "${ALLCUE_KEYSTORE_PASSWORD:?Set the keystore password secret}"
+          : "${ALLCUE_KEY_ALIAS:?Set the signing alias secret}"
+          : "${ALLCUE_KEY_PASSWORD:?Set the signing password secret}"
+          : "${SIGNING_CERT_SHA256:?Set the expected signing certificate SHA-256 variable}"
+          umask 077
+          export ALLCUE_KEYSTORE_FILE="$RUNNER_TEMP/allcue-release.p12"
+          trap 'rm -f -- "$ALLCUE_KEYSTORE_FILE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ALLCUE_KEYSTORE_FILE"
+          unset KEYSTORE_BASE64
+          ./gradlew :app:assembleDevRelease -Pbitchord.bundleWear=false \
+            "-PallcueVersionName=$VERSION" "-PallcueVersionCode=$VERSION_CODE"
+
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p "$RUNNER_TEMP/allcue-release"
+          for abi in universal arm64-v8a armeabi-v7a x86_64; do
+            apk="app/build/outputs/apk/dev/release/app-dev-$abi-release.apk"
+            test -s "$apk"
+            certs="$("$tools/apksigner" verify --print-certs "$apk")"
+            digest="$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ { print $2 }' <<< "$certs")"
+            test "${digest,,}" = "${SIGNING_CERT_SHA256,,}"
+            package="$("$tools/aapt2" dump badging "$apk" | sed -n '1p')"
+            [[ "$package" == "package: name='com.allcue.player' versionCode='$VERSION_CODE' versionName='$VERSION'"* ]]
+            suffix="_$abi"
+            if [[ "$abi" == universal ]]; then suffix=""; fi
+            cp "$apk" "$RUNNER_TEMP/allcue-release/AllCue-v$VERSION$suffix.apk"
+          done
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" "$RUNNER_TEMP"/allcue-release/*.apk \
+            --target "$GITHUB_SHA" --title "AllCue $TAG" --notes-file "$RUNNER_TEMP/allcue-notes.md" --draft
+          gh release edit "$TAG" --draft=false --latest

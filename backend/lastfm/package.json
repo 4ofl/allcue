@@ -1,0 +1,11 @@
+{
+  "name": "allcue-lastfm",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env server.ts",
+    "test": "node --test test/*.test.ts",
+    "demo": "node test/demo.ts"
+  }
+}
