@@ -2107,11 +2107,12 @@ private fun BitChordApp(
                     SearchResult.Track(Song("spotify:track:${request.id}", track.title, track.artist, track.imageUrl))
                 }
                 is LinkRequest.SpotifyPlaylist -> {
+                    val playlist = SpotifyImporter.fetchPlaylistPreview(request.id)
                     SearchResult.Browse(BrowseItem(
                         browseId = "spotify:playlist:${request.id}",
-                        title = SpotifyImporter.fetchPlaylistTitle(request.id),
+                        title = playlist.title,
                         subtitle = context.getString(R.string.spotify),
-                        thumbnailUrl = null,
+                        thumbnailUrl = playlist.thumbnailUrl,
                         type = BrowseType.PLAYLIST,
                     ))
                 }
@@ -2130,8 +2131,10 @@ private fun BitChordApp(
                             BrowseItem(request.browseId, it, artist.subscriberCountText.orEmpty(), artist.thumbnailUrl, type)
                         }
                     } else {
-                        YtMusicRepository.browseSongs(request.browseId).getOrThrow().header?.let {
-                            BrowseItem(request.browseId, it.title, it.subtitle, it.thumbnailUrl, type)
+                        val page = YtMusicRepository.browseSongs(request.browseId).getOrThrow()
+                        page.header?.let {
+                            val cover = it.thumbnailUrl ?: page.songs.firstNotNullOfOrNull { song -> song.thumbnailUrl }
+                            BrowseItem(request.browseId, it.title, it.subtitle, cover, type)
                         }
                     }
                     header?.let { SearchResult.Browse(it) }

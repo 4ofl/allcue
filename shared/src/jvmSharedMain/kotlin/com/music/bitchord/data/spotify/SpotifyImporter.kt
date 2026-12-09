@@ -16,6 +16,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -124,11 +126,22 @@ object SpotifyImporter {
         check(title.isNotBlank() && artists.isNotBlank()) { "Spotify did not return the track title and artist." }
         SpotifyTrack(id, title, artists, null,
             (entity["duration"] ?: entity["durationMs"])?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
-            null)
+            coverUrl(entity))
     }
 
-    suspend fun fetchPlaylistTitle(playlistId: String): String = withContext(Dispatchers.IO) {
-        playlistTitle(fetchEmbed("playlist", playlistId).second)
+    data class PlaylistPreview(val title: String, val thumbnailUrl: String?)
+
+    suspend fun fetchPlaylistPreview(playlistId: String): PlaylistPreview = withContext(Dispatchers.IO) {
+        val (_, entity) = fetchEmbed("playlist", playlistId)
+        PlaylistPreview(playlistTitle(entity), coverUrl(entity))
+    }
+
+    private fun coverUrl(entity: JsonObject): String? {
+        val sources = (entity["coverArt"] as? JsonObject)?.get("sources") as? JsonArray ?: return null
+        return sources.firstNotNullOfOrNull { source ->
+            ((source as? JsonObject)?.get("url") as? JsonPrimitive)?.contentOrNull
+                ?.takeIf { it.startsWith("https://") }
+        }
     }
 
     private fun playlistTitle(entity: JsonObject): String =
