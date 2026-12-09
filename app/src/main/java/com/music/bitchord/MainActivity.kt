@@ -3275,6 +3275,11 @@ private fun BitChordApp(
                                 account = youtubeAccount,
                                 playlist = YouTubeLibrary.Playlist(pageRoute.id, pageRoute.title, pageRoute.thumbnailUrl, pageRoute.itemCount),
                                 onConnect = connectYouTube,
+                                currentSong = player.song,
+                                isPlaying = player.isPlaying,
+                                onPlayTracks = { songs, index ->
+                                    playFrom(songs, index, QueueSource(pageRoute.title, PlaybackSourceType.BROWSE, YOUTUBE_PLAYLIST_PREFIX + pageRoute.id))
+                                },
                                 contentPadding = listPadding,
                                 songSort = songSort,
                                 searching = detailSearching,

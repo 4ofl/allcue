@@ -372,6 +372,7 @@ fun DetailScreen(
     reorder: (@Composable (ArtworkPalette) -> Unit)? = null,
     playlistNotice: (@Composable () -> Unit)? = null,
     readOnly: Boolean = false,
+    canPlaySong: (Song) -> Boolean = { true },
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -602,7 +603,7 @@ fun DetailScreen(
                         fullBleed = fullBleedSleeve,
                         canvas = visibleCanvas,
                         songs = songs,
-                        showActions = !readOnly,
+                        showActions = songs.any(canPlaySong),
                         onPlay = { onPlay(songs) },
                         onShuffle = { onShuffle(songs) },
                         // A folder's credit says where its tracks live, not who made them.
@@ -794,7 +795,7 @@ fun DetailScreen(
                             } else {
                                 song.copy(thumbnailUrl = song.thumbnailUrl ?: page.thumbnailUrl)
                             },
-                            onClick = if (readOnly) null else ({ onSongClick(queue, position) }),
+                            onClick = if (canPlaySong(song)) ({ onSongClick(queue, position) }) else null,
                             onLongPress = if (readOnly) null else ({ onSongLongPress(song) }),
                             onSwipeToQueue = if (readOnly) null else ({ onSongSwipe(song) }),
                             rowBackground = Color.Transparent,

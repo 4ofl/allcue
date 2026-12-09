@@ -53,6 +53,7 @@ internal object YouTubeLibrary {
 
     data class Track(
         val id: String?,
+        val videoId: String?,
         val title: String?,
         val owner: String?,
         val thumbnailUrl: String?,
@@ -170,10 +171,12 @@ internal object YouTubeLibrary {
         pages(token, "playlists", "mine", "true", part = "snippet,contentDetails", readItem = ::playlist)
 
     suspend fun tracks(token: String, playlistId: String, expectedCount: Int? = null): List<Track> {
-        val entries = pages(token, "playlistItems", "playlistId", playlistId) { item ->
+        val entries = pages(token, "playlistItems", "playlistId", playlistId, part = "snippet,contentDetails") { item ->
             val snippet = item.optJSONObject("snippet")
             Track(
                 id = item.text("id"),
+                videoId = item.optJSONObject("contentDetails")?.text("videoId")
+                    ?: snippet?.optJSONObject("resourceId")?.text("videoId"),
                 title = snippet?.text("title"),
                 owner = snippet?.text("videoOwnerChannelTitle"),
                 addedAt = snippet?.text("publishedAt")?.let(::epochSeconds),

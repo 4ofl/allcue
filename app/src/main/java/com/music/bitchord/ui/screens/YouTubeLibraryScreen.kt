@@ -38,6 +38,7 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.ShelfSkeleton
+import com.music.bitchord.playback.QueueShuffle
 import kotlinx.coroutines.CancellationException
 
 @Composable
@@ -45,6 +46,9 @@ internal fun YouTubePlaylistScreen(
     account: String?,
     playlist: YouTubeLibrary.Playlist,
     onConnect: () -> Unit,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    onPlayTracks: (List<Song>, Int) -> Unit,
     contentPadding: PaddingValues,
     songSort: SongSort,
     searching: Boolean,
@@ -90,8 +94,12 @@ internal fun YouTubePlaylistScreen(
     val unavailable = stringResource(R.string.youtube_track_unavailable)
     val rows = remember(loaded, unavailable) {
         loaded.orEmpty().mapIndexed { index, track ->
+            val videoId = track.videoId?.takeIf {
+                track.title != null && track.title != "Deleted video" && track.title != "Private video"
+            }
             Song(
-                videoId = "youtube:entry:" + (track.id ?: index.toString()),
+                videoId = videoId ?: "youtube:entry:" + (track.id ?: index.toString()),
+                setVideoId = track.id,
                 title = track.title ?: unavailable,
                 artist = track.owner.orEmpty(),
                 thumbnailUrl = track.thumbnailUrl,
@@ -99,6 +107,7 @@ internal fun YouTubePlaylistScreen(
             )
         }
     }
+    val canPlaySong: (Song) -> Boolean = { !it.videoId.startsWith("youtube:entry:") }
     val notice: (@Composable () -> Unit)? = when {
         account == null -> { { YouTubeLibraryConnectPrompt(onConnect) } }
         problem != null -> {
@@ -130,13 +139,29 @@ internal fun YouTubePlaylistScreen(
             songs = if (account != null && loaded == null && problem == null) UiState.Loading else UiState.Success(rows),
             type = BrowseType.PLAYLIST,
         ),
-        currentSong = null,
-        isPlaying = false,
-        onSongClick = { _, _ -> },
+        currentSong = currentSong,
+        isPlaying = isPlaying,
+        onSongClick = { songs, index ->
+            val queue = songs.filter(canPlaySong)
+            val queueIndex = songs.take(index).count(canPlaySong)
+            onPlayTracks(queue, queueIndex)
+        },
         onSongLongPress = {},
         onSongSwipe = {},
-        onShuffle = {},
-        onPlay = {},
+        onShuffle = { songs ->
+            val queue = songs.filter(canPlaySong)
+            if (queue.isNotEmpty()) {
+                QueueShuffle.enableForNextQueue()
+                onPlayTracks(queue, queue.indices.random())
+            }
+        },
+        onPlay = { songs ->
+            val queue = songs.filter(canPlaySong)
+            if (queue.isNotEmpty()) {
+                QueueShuffle.disableForNextQueue()
+                onPlayTracks(queue, 0)
+            }
+        },
         onSectionItemClick = {},
         onArtistClick = { _, _ -> },
         onAddSuggested = {},
@@ -146,6 +171,7 @@ internal fun YouTubePlaylistScreen(
         searching = searching,
         onSearchingChange = onSearchingChange,
         readOnly = true,
+        canPlaySong = canPlaySong,
     )
 }
 
