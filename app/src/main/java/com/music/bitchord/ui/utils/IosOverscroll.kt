@@ -14,6 +14,7 @@ import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -58,7 +59,9 @@ private fun rubberBand(rawDistance: Float, containerPx: Float): Float {
  * It replaces Android's stretch/glow with a UIScrollView-like rubber band during a
  * drag, then critically damps the content back to its resting position on release.
  */
-private class IosOverscrollEffect : OverscrollEffect {
+private class IosOverscrollEffect(
+    private val refreshPullActive: (() -> Boolean)? = null,
+) : OverscrollEffect {
     private val rawPullX = mutableFloatStateOf(0f)
     private val rawPullY = mutableFloatStateOf(0f)
     private var containerWidthPx = 0f
@@ -79,6 +82,10 @@ private class IosOverscrollEffect : OverscrollEffect {
         // A finger landing mid-bounce takes over from wherever the content is, like
         // UIScrollView; otherwise the spring keeps overwriting the drag each frame.
         if (source == NestedScrollSource.UserInput) stopSettling()
+        if (rawPullY.floatValue > 0f && (refreshPullActive?.invoke() == true ||
+                (refreshPullActive != null && source == NestedScrollSource.UserInput && delta.y > 0f))) {
+            rawPullY.floatValue = 0f
+        }
 
         // When pulling back from an existing stretch, settle the stretch before
         // allowing the list itself to scroll. This keeps the motion continuous.
@@ -97,7 +104,9 @@ private class IosOverscrollEffect : OverscrollEffect {
                 rawPullX.floatValue += leftover.x
                 stretchedX = leftover.x
             }
-            if (leftover.y != 0f) {
+            // Home's refresh gesture owns downward touch overscroll at the top.
+            // Keep horizontal overscroll and the bounce at the bottom of the list.
+            if (leftover.y < 0f || (leftover.y > 0f && refreshPullActive == null)) {
                 rawPullY.floatValue += leftover.y
                 stretchedY = leftover.y
             }
@@ -109,15 +118,18 @@ private class IosOverscrollEffect : OverscrollEffect {
         velocity: Velocity,
         performFling: suspend (Velocity) -> Velocity,
     ) {
+        val refreshOwnsRelease = refreshPullActive?.invoke() == true
         val consumed = performFling(velocity)
         val leftover = velocity - consumed
+        val verticalVelocity = if (refreshOwnsRelease && leftover.y > 0f) 0f else leftover.y
         stopSettling()
-        if (!isInProgress && leftover == Velocity.Zero) return
+        if (refreshOwnsRelease && rawPullY.floatValue > 0f) rawPullY.floatValue = 0f
+        if (!isInProgress && leftover.x == 0f && verticalVelocity == 0f) return
 
         coroutineScope {
             val jobs = listOf(
                 launch { settle(rawPullX, leftover.x) },
-                launch { settle(rawPullY, leftover.y) },
+                launch { settle(rawPullY, verticalVelocity) },
             )
             settleJobs = jobs
             jobs.forEach { it.join() }
@@ -170,6 +182,13 @@ private class IosOverscrollEffect : OverscrollEffect {
             containerHeightPx = height
         },
     )
+}
+
+/** Local to the Home list. Nested horizontal shelves keep the app's default effect. */
+@Composable
+fun rememberHomeOverscrollEffect(refreshPullActive: () -> Boolean): OverscrollEffect {
+    val active = rememberUpdatedState(refreshPullActive)
+    return remember { IosOverscrollEffect { active.value() } }
 }
 
 private class IosOverscrollNode(
