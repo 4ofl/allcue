@@ -52,6 +52,7 @@ class LocaleStringsTest(private val tag: String) {
         // AllCue 0.1 strings currently shipped with the English fallback.
         // Remove a key here when its translations are available.
         private val pendingTranslations = setOf(
+            "spotify_track_no_playable_match",
             "spotify_repair_count",
             "spotify_repair_title",
             "spotify_repair_save_failed",

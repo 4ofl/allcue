@@ -145,6 +145,7 @@ import com.music.bitchord.data.listentogether.partyQueueIndexOf
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.InnertubeParser
+import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LikeStatus
@@ -2075,16 +2076,74 @@ private fun BitChordApp(
      */
     val linkRequest by MusicLink.pending.collectAsStateWithLifecycle()
     var searchLink by remember { mutableStateOf<LinkRequest?>(null) }
+    var previewRequest by remember(query) { mutableStateOf<LinkRequest?>(null) }
+    var previewResults by remember(query) { mutableStateOf<UiState<List<SearchResult>>?>(null) }
+    var previewAttempt by remember { mutableIntStateOf(0) }
     var spotifyImportInput by remember { mutableStateOf("") }
     val submitGlobalSearch: () -> Unit = {
         val input = query.trim()
         val parsed = MusicLink.parseSearch(input)
-        if (parsed != null) {
-            searchLink = parsed
+        previewRequest = null
+        previewResults = null
+        if (parsed is LinkRequest.Search) {
+            viewModel.searchFor(parsed.query)
+        } else if (parsed != null) {
+            previewRequest = parsed
+            previewResults = UiState.Loading
+            previewAttempt++
         } else if (input.contains("https://") || input.contains("http://") || input.startsWith("spotify:")) {
             showQueueNotice(context.getString(R.string.unsupported_search_link))
         } else {
             viewModel.submitSearch()
+        }
+    }
+    LaunchedEffect(previewRequest, previewAttempt) {
+        val request = previewRequest ?: return@LaunchedEffect
+        try {
+            val row = when (request) {
+                is LinkRequest.Track -> SearchResult.Track(YtMusicRepository.trackLinks(request.videoId).getOrThrow())
+                is LinkRequest.SpotifyTrack -> {
+                    val track = SpotifyImporter.fetchTrack(request.id)
+                    SearchResult.Track(Song("spotify:track:${request.id}", track.title, track.artist, track.imageUrl))
+                }
+                is LinkRequest.SpotifyPlaylist -> {
+                    SearchResult.Browse(BrowseItem(
+                        browseId = "spotify:playlist:${request.id}",
+                        title = SpotifyImporter.fetchPlaylistTitle(request.id),
+                        subtitle = context.getString(R.string.spotify),
+                        thumbnailUrl = null,
+                        type = BrowseType.PLAYLIST,
+                    ))
+                }
+                is LinkRequest.AudioUrl -> SearchResult.Track(Song(
+                    videoId = request.uri.toString(),
+                    title = request.uri.lastPathSegment.orEmpty(),
+                    artist = "",
+                    thumbnailUrl = null,
+                    localUri = request.uri.toString(),
+                ))
+                is LinkRequest.Page -> {
+                    val type = viewModel.browseTypeOf(request.browseId, BrowseType.PLAYLIST)
+                    val header = if (type == BrowseType.ARTIST) {
+                        val artist = YtMusicRepository.artistPage(request.browseId).getOrThrow()
+                        artist.name?.let {
+                            BrowseItem(request.browseId, it, artist.subscriberCountText.orEmpty(), artist.thumbnailUrl, type)
+                        }
+                    } else {
+                        YtMusicRepository.browseSongs(request.browseId).getOrThrow().header?.let {
+                            BrowseItem(request.browseId, it.title, it.subtitle, it.thumbnailUrl, type)
+                        }
+                    }
+                    header?.let { SearchResult.Browse(it) }
+                }
+                else -> null
+            }
+            previewResults = if (row != null) UiState.Success(listOf(row)) else
+                UiState.Error(context.getString(R.string.couldnt_open_link))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            previewResults = UiState.Error(context.getString(R.string.couldnt_open_link))
         }
     }
     LaunchedEffect(linkRequest, searchLink, controller) {
@@ -2104,7 +2163,7 @@ private fun BitChordApp(
                     val target = SpotifyImporter.fetchTrack(request.id)
                     val song = SpotifyImporter.matchTrack(target)
                     if (song == null) {
-                        showQueueNotice(context.getString(R.string.spotify_import_none))
+                        showQueueNotice(context.getString(R.string.spotify_track_no_playable_match))
                     } else {
                         playRadio(song, QueueSource(sharedLinkLabel, PlaybackSourceType.SHARED_LINK, song.videoId))
                     }
@@ -3796,21 +3855,31 @@ private fun BitChordApp(
                             )
                             TAB_SEARCH -> SearchScreen(
                                 query = query,
-                                onQueryChange = viewModel::onQueryChange,
+                                onQueryChange = {
+                                    previewRequest = null
+                                    previewResults = null
+                                    viewModel.onQueryChange(it)
+                                },
                                 filter = filter,
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
                                 onFilterChange = viewModel::onFilterChange,
-                                results = results,
-                                loadingMore = searchLoadingMore,
+                                results = previewResults ?: results,
+                                loadingMore = previewRequest == null && searchLoadingMore,
                                 onLoadMore = viewModel::loadMoreSearchResults,
+                                exactLinkResult = previewRequest != null,
                                 listState = searchListState,
-                                scrollResetTrigger = searchScrollReset,
+                                scrollResetTrigger = searchScrollReset + previewAttempt,
                                 focusRequested = searchFocusRequested,
                                 onFocusHandled = { searchFocusRequested = false },
                                 // Search hits are alternatives to each other, not a running
                                 // order â€” play the one tapped and build a station from it.
-                                onSongClick = { songs, index ->
+                                onSongClick = click@{ songs, index ->
+                                    val request = previewRequest
+                                    if (request is LinkRequest.SpotifyTrack || request is LinkRequest.AudioUrl) {
+                                        searchLink = request
+                                        return@click
+                                    }
                                     songs.getOrNull(index)?.let { song ->
                                         viewModel.recordEntity(SearchHistoryEntity(
                                             id = song.videoId,
@@ -3845,7 +3914,12 @@ private fun BitChordApp(
                                     viewModel.loadPlaylists()
                                     playlistTarget = song
                                 },
-                                onBrowseClick = { item ->
+                                onBrowseClick = click@{ item ->
+                                    val request = previewRequest
+                                    if (request is LinkRequest.SpotifyPlaylist) {
+                                        searchLink = request
+                                        return@click
+                                    }
                                     viewModel.recordEntity(SearchHistoryEntity(
                                         id = item.browseId ?: "",
                                         title = item.title,
@@ -3866,7 +3940,7 @@ private fun BitChordApp(
                                         type = item.type,
                                     )
                                 },
-                                onBrowseLongPress = { item ->
+                                onBrowseLongPress = if (previewRequest != null) null else { item ->
                                     // A search row does say what it is, so its own type is
                                     // better than what the browse id can be read to mean.
                                     if (item.type != BrowseType.ARTIST) {
@@ -3883,7 +3957,7 @@ private fun BitChordApp(
                                     }
                                 },
                                 history = searchHistory,
-                                suggestions = searchSuggestions,
+                                suggestions = if (previewRequest == null) searchSuggestions else emptyList(),
                                 typeaheadResults = viewModel.typeaheadResults.collectAsStateWithLifecycle().value,
                                 onSubmit = submitGlobalSearch,
                                 // Suggestions land in search history via searchFor â†’ recordSearch.
@@ -3939,9 +4013,9 @@ private fun BitChordApp(
                                         onSelect = { index -> onSearchSourceChange(SearchSource.entries[index]) },
                                     )
                                 },
-                                searchingLibrary = searchSource == SearchSource.LIBRARY,
+                                searchingLibrary = previewRequest == null && searchSource == SearchSource.LIBRARY,
                                 libraryResults = libraryResults,
-                                searchingAddons = searchSource == SearchSource.ADDONS,
+                                searchingAddons = previewRequest == null && searchSource == SearchSource.ADDONS,
                                 addonResults = addonResults,
                                 isBlocked = { song ->
                                     val configId = SourceRegistry.parseTrackKey(song.videoId)?.first

@@ -1299,6 +1299,7 @@
     <string name="spotify_import_library_paused">Import paused · %1$d songs</string>
     <string name="spotify_import_library_progress">Import in progress · %1$d songs</string>
     <string name="spotify_import_background">Continue in background</string>
+    <string name="spotify_track_no_playable_match">Couldn\'t find a playable match.</string>
     <string name="spotify_import_none">None of those songs were found on YouTube Music.</string>
     <string name="spotify_import_failed">Couldn\'t import the playlist: %1$s</string>
     <string name="spotify_import_button">Import</string>

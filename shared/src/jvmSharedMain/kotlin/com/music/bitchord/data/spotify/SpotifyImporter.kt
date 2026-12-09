@@ -127,6 +127,13 @@ object SpotifyImporter {
             null)
     }
 
+    suspend fun fetchPlaylistTitle(playlistId: String): String = withContext(Dispatchers.IO) {
+        playlistTitle(fetchEmbed("playlist", playlistId).second)
+    }
+
+    private fun playlistTitle(entity: JsonObject): String =
+        (entity["name"] ?: entity["title"])?.jsonPrimitive?.content ?: "Imported Spotify Playlist"
+
     /**
      * Fetches public Spotify playlist details from Spotify's embed endpoint.
      */
@@ -134,9 +141,7 @@ object SpotifyImporter {
         withContext(Dispatchers.IO) {
             val (props, stateData) = fetchEmbed("playlist", playlistId)
 
-            val playlistTitle = stateData["name"]?.jsonPrimitive?.content
-                ?: stateData["title"]?.jsonPrimitive?.content
-                ?: "Imported Spotify Playlist"
+            val playlistTitle = playlistTitle(stateData)
 
             val trackListJson = stateData["trackList"]?.jsonArray
                 ?: stateData["tracks"]?.jsonArray
