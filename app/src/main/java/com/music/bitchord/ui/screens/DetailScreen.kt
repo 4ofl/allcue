@@ -373,6 +373,7 @@ fun DetailScreen(
     playlistNotice: (@Composable () -> Unit)? = null,
     readOnly: Boolean = false,
     canPlaySong: (Song) -> Boolean = { true },
+    shuffleEnabled: Boolean = true,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -604,6 +605,7 @@ fun DetailScreen(
                         canvas = visibleCanvas,
                         songs = songs,
                         showActions = songs.any(canPlaySong),
+                        shuffleEnabled = shuffleEnabled,
                         onPlay = { onPlay(songs) },
                         onShuffle = { onShuffle(songs) },
                         // A folder's credit says where its tracks live, not who made them.
@@ -936,6 +938,7 @@ private fun ReleaseHeader(
     canvas: CanvasArtwork?,
     songs: List<Song>,
     showActions: Boolean,
+    shuffleEnabled: Boolean,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onArtistClick: ((String, String) -> Unit)?,
@@ -1138,6 +1141,7 @@ private fun ReleaseHeader(
                         label = stringResource(R.string.shuffle),
                         onClick = onShuffle,
                         filled = false,
+                        enabled = shuffleEnabled,
                         size = RELEASE_SIDE_BUTTON,
                         modifier = Modifier.weight(1f),
                     )
@@ -1158,6 +1162,7 @@ private fun ReleaseHeader(
                     contentDescription = stringResource(R.string.shuffle),
                     onClick = onShuffle,
                     haptic = Haptic.Resume,
+                    enabled = shuffleEnabled,
                     size = RELEASE_SIDE_BUTTON,
                 )
                 ActionPill(
@@ -1687,6 +1692,7 @@ private fun ActionPill(
     filled: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 50.dp,
+    enabled: Boolean = true,
 ) {
     // Resume rather than a flat tap: both start a queue, and the rising pair
     // says so.
@@ -1695,6 +1701,7 @@ private fun ActionPill(
     Row(
         modifier = modifier
             .height(size)
+            .alpha(if (enabled) 1f else DISABLED_ACTION_ALPHA)
             .clip(CircleShape)
             .then(
                 if (filled) {
@@ -1706,7 +1713,7 @@ private fun ActionPill(
                         .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
                 },
             )
-            .clickable {
+            .clickable(enabled = enabled) {
                 haptics.play(Haptic.Resume)
                 onClick()
             }

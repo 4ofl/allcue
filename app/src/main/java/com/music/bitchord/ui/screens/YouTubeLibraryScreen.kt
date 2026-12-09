@@ -2,12 +2,14 @@ package com.music.bitchord.ui.screens
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +42,8 @@ import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.ShelfSkeleton
 import com.music.bitchord.playback.QueueShuffle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun YouTubePlaylistScreen(
@@ -56,6 +60,7 @@ internal fun YouTubePlaylistScreen(
 ) {
     val context = LocalContext.current
     var tracks by remember(account, playlist.id) { mutableStateOf<List<YouTubeLibrary.Track>?>(null) }
+    var playlistComplete by remember(account, playlist.id) { mutableStateOf(false) }
     var error by remember(account, playlist.id) { mutableStateOf<Int?>(null) }
     var attempt by remember(account, playlist.id) { mutableStateOf(0) }
     LaunchedEffect(account, playlist.id, attempt) {
@@ -66,7 +71,12 @@ internal fun YouTubePlaylistScreen(
                 is YouTubeLibrary.Authorization.Consent -> error = R.string.youtube_reconnect
                 is YouTubeLibrary.Authorization.Granted -> {
                     try {
-                        tracks = YouTubeLibrary.tracks(authorization.token, playlist.id, playlist.itemCount)
+                        tracks = YouTubeLibrary.tracks(authorization.token, playlist.id, playlist.itemCount) { loaded ->
+                            withContext(Dispatchers.Main.immediate) {
+                                if (loaded.size >= (tracks?.size ?: 0)) tracks = loaded
+                            }
+                        }
+                        playlistComplete = true
                     } catch (failure: YouTubeLibrary.ApiFailure) {
                         if (failure.status == 401) YouTubeLibrary.clearToken(context, authorization.token)
                         throw failure
@@ -127,7 +137,14 @@ internal fun YouTubePlaylistScreen(
                 }
             }
         }
-        loaded != null && loaded.isEmpty() -> { { MessageState(stringResource(R.string.youtube_empty_playlist)) } }
+        loaded != null && !playlistComplete -> {
+            {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+        }
+        playlistComplete && loaded.isNullOrEmpty() -> { { MessageState(stringResource(R.string.youtube_empty_playlist)) } }
         else -> null
     }
     DetailScreen(
@@ -144,13 +161,14 @@ internal fun YouTubePlaylistScreen(
         onSongClick = { songs, index ->
             val queue = songs.filter(canPlaySong)
             val queueIndex = songs.take(index).count(canPlaySong)
+            if (!playlistComplete) QueueShuffle.disableForNextQueue()
             onPlayTracks(queue, queueIndex)
         },
         onSongLongPress = {},
         onSongSwipe = {},
         onShuffle = { songs ->
             val queue = songs.filter(canPlaySong)
-            if (queue.isNotEmpty()) {
+            if (playlistComplete && queue.isNotEmpty()) {
                 QueueShuffle.enableForNextQueue()
                 onPlayTracks(queue, queue.indices.random())
             }
@@ -172,6 +190,7 @@ internal fun YouTubePlaylistScreen(
         onSearchingChange = onSearchingChange,
         readOnly = true,
         canPlaySong = canPlaySong,
+        shuffleEnabled = playlistComplete,
     )
 }
 

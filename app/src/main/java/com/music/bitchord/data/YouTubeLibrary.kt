@@ -170,8 +170,17 @@ internal object YouTubeLibrary {
     suspend fun playlists(token: String): List<Playlist> =
         pages(token, "playlists", "mine", "true", part = "snippet,contentDetails", readItem = ::playlist)
 
-    suspend fun tracks(token: String, playlistId: String, expectedCount: Int? = null): List<Track> {
-        val entries = pages(token, "playlistItems", "playlistId", playlistId, part = "snippet,contentDetails") { item ->
+    suspend fun tracks(
+        token: String,
+        playlistId: String,
+        expectedCount: Int? = null,
+        onPageLoaded: suspend (List<Track>) -> Unit,
+    ): List<Track> {
+        val entries = pages(
+            token, "playlistItems", "playlistId", playlistId,
+            part = "snippet,contentDetails",
+            onPageLoaded = onPageLoaded,
+        ) { item ->
             val snippet = item.optJSONObject("snippet")
             Track(
                 id = item.text("id"),
@@ -224,6 +233,7 @@ internal object YouTubeLibrary {
         parameter: String,
         value: String,
         part: String = "snippet",
+        onPageLoaded: (suspend (List<T>) -> Unit)? = null,
         readItem: (JSONObject) -> T?,
     ): List<T> = withContext(Dispatchers.IO) {
         val results = mutableListOf<T>()
@@ -251,6 +261,10 @@ internal object YouTubeLibrary {
             }
             next = page.optString("nextPageToken").takeIf(String::isNotBlank)
             next?.let { if (!seenPages.add(it)) throw IOException("Repeated YouTube page token") }
+            ensureActive()
+            if (next != null && items.length() > 0 && results.isNotEmpty()) {
+                onPageLoaded?.invoke(results.toList())
+            }
         } while (next != null)
         results
     }
