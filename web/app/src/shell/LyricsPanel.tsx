@@ -8,6 +8,7 @@ import { desktop } from '@/desktop';
 import { getBridge } from '@/extension/bridge';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { LyricClock } from '@/lyrics/clock';
+import { useLyricsOffset } from '@/lyrics/offset';
 import { onUngrantedChange, ungrantedOrigins } from '@/lyrics/http';
 import type { LyricsResult, SourceState } from '@/lyrics/repository';
 import { enabledSources } from '@/lyrics/settings';
@@ -193,6 +194,9 @@ function LyricsView({
   const mixing = usePlayer((s) => s.mixing);
   const liveVideoId = usePlayer((s) => s.nowPlaying?.videoId);
   const videoId = trackId ?? liveVideoId;
+  const offset = useLyricsOffset((s) => videoId ? (s.byTrack[videoId] ?? 0) : 0);
+  const displayedTrack = useRef(videoId);
+  displayedTrack.current = videoId;
   const [elReady, setElReady] = useState(false);
   const [romanization, setRomanization] = useState(false);
   const [translation, setTranslation] = useState(false);
@@ -227,7 +231,12 @@ function LyricsView({
     }
     const onLineClick = (event: Event) => {
       const timestamp = (event as CustomEvent<{ timestamp: number }>).detail?.timestamp;
-      if (typeof timestamp === 'number') usePlayer.getState().seek(timestamp / 1000);
+      if (typeof timestamp === 'number') {
+        const id = displayedTrack.current;
+        if (id !== usePlayer.getState().nowPlaying?.videoId) return;
+        const delay = id ? (useLyricsOffset.getState().byTrack[id] ?? 0) : 0;
+        usePlayer.getState().seek(Math.max(0, (timestamp + delay) / 1000));
+      }
     };
     el.addEventListener('line-click', onLineClick);
     host.current?.append(el);
@@ -264,7 +273,7 @@ function LyricsView({
       }
       if (unmounted.signal.aborted || appliedTtml.current !== initialTtml) return;
       const initialSec = getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0;
-      el.currentTime = Math.trunc(initialSec * 1000);
+      el.currentTime = Math.max(0, Math.trunc(initialSec * 1000) - (useLyricsOffset.getState().byTrack[displayedTrack.current ?? ''] ?? 0));
       setElReady(true);
       if (full) {
         revealRaf = requestAnimationFrame(() => {
@@ -301,7 +310,8 @@ function LyricsView({
       await Promise.resolve(el.updateComplete);
       await Promise.resolve(el.updateComplete);
       if (cancelled || element.current !== el) return;
-      const ms = Math.trunc((getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0) * 1000);
+      const ms = Math.max(0, Math.trunc((getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0) * 1000) -
+        (useLyricsOffset.getState().byTrack[displayedTrack.current ?? ''] ?? 0));
       // Force _onTimeChanged even when restarting at 0ms from a previous track at 0ms.
       if (el.currentTime === ms) el.currentTime = -1;
       el.currentTime = ms;
@@ -329,7 +339,7 @@ function LyricsView({
     const audio = getAudio();
     if (!audio) {
       const held = getPlayhead();
-      if (held) el.currentTime = Math.trunc(held.sec * 1000);
+      if (held) el.currentTime = Math.max(0, Math.trunc(held.sec * 1000) - offset);
       return;
     }
     if (mixing) {
@@ -346,7 +356,7 @@ function LyricsView({
         const sec = getPlayhead()?.sec ?? last;
         if (sec < last - 0.15 || sec > last + 1) discontinuity++;
         last = sec;
-        el.currentTime = clock.frame(now, Math.trunc(sec * 1000), now, discontinuity);
+        el.currentTime = Math.max(0, clock.frame(now, Math.trunc(sec * 1000), now, discontinuity) - offset);
         frame = requestAnimationFrame(tick);
       };
       frame = requestAnimationFrame(tick);
@@ -358,14 +368,14 @@ function LyricsView({
     const tick = () => {
       const now = performance.now();
       // The reading and its stamp are taken together.
-      el.currentTime = clock.frame(now, Math.trunc(audio.currentTime * 1000), now, discontinuity);
+      el.currentTime = Math.max(0, clock.frame(now, Math.trunc(audio.currentTime * 1000), now, discontinuity) - offset);
       frame = requestAnimationFrame(tick);
     };
     const hold = () => {
       cancelAnimationFrame(frame);
       const ms = audio.currentTime * 1000;
       clock.hold(ms, performance.now());
-      el.currentTime = ms;
+      el.currentTime = Math.max(0, ms - offset);
     };
     const resume = () => {
       cancelAnimationFrame(frame);
@@ -389,7 +399,7 @@ function LyricsView({
       audio.removeEventListener('pause', hold);
       audio.removeEventListener('play', resume);
     };
-  }, [elReady, deck, videoId, ttml, mixing, paused, status]);
+  }, [elReady, deck, videoId, ttml, mixing, paused, status, offset]);
 
   // The library toggles these on itself; read the property back after the call
   // so the buttons stay in step with what the lyrics are actually showing.
@@ -475,6 +485,8 @@ function ProviderPicker({
   const liveVideoId = usePlayer((s) => s.nowPlaying?.videoId ?? '');
   const videoId = trackId ?? liveVideoId;
   const states = useLyricsUi((s) => s.states[videoId]) ?? NO_STATES;
+  const offset = useLyricsOffset((s) => s.byTrack[videoId] ?? 0);
+  const adjust = useLyricsOffset((s) => s.adjust);
   const picked = useLyricsUi((s) => s.picked[videoId]);
   const pick = useLyricsUi((s) => s.pick);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -516,6 +528,15 @@ function ProviderPicker({
         </button>
         {anchor && (
           <Menu anchor={anchor} placement="below-start" onClose={close} label="Lyrics provider">
+            {videoId && current && (
+              <>
+                <MenuHeader>Lyrics timing · {offset ? `${offset > 0 ? '+' : '−'}${Math.abs(offset) / 1000}s` : 'Original'}</MenuHeader>
+                <MenuItem disabled={offset <= -10_000} onSelect={() => adjust(videoId, offset - 250)}>Show lyrics 0.25s earlier</MenuItem>
+                <MenuItem disabled={offset >= 10_000} onSelect={() => adjust(videoId, offset + 250)}>Show lyrics 0.25s later</MenuItem>
+                <MenuItem disabled={offset === 0} onSelect={() => adjust(videoId, 0)}>Reset lyrics timing</MenuItem>
+                <MenuSeparator />
+              </>
+            )}
             <MenuItem checked={!picked} onSelect={() => (close(), pick(videoId, null))}>
               Best available
             </MenuItem>

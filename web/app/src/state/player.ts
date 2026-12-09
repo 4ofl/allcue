@@ -86,6 +86,8 @@ interface Settings {
 interface PlayerState extends Settings {
   /** The whole timeline: what played, what plays, what's next (playback/queue/timeline.ts). */
   queue: QueueEntry[];
+  playlistContinuation: QueueSource | null;
+  playlistPageFailed: boolean;
   /** The playing entry in [queue]; -1 when nothing is loaded. */
   index: number;
   nowPlaying: NowPlaying | null;
@@ -102,7 +104,8 @@ interface PlayerState extends Settings {
   mixing: boolean;
 
   /** Plays [tracks] as the context (an album, a playlist), from [startIndex]. */
-  playTracks: (tracks: Track[], startIndex: number, source: QueueSource) => void;
+  playTracks: (tracks: Track[], startIndex: number, source: QueueSource, continuing?: boolean) => void;
+  appendPlaylistTracks: (tracks: Track[], source: QueueSource) => void;
   /** Plays one song on its own (search, home); AutoPlay carries on after it. */
   playTrack: (track: Track, source: QueueSource) => void;
   /**
@@ -671,6 +674,8 @@ let canonical: Map<string, number> | null = null;
 export const usePlayer = create<PlayerState>()((set, get) => ({
   ...loadSettings(),
   queue: [],
+  playlistContinuation: null,
+  playlistPageFailed: false,
   index: -1,
   nowPlaying: null,
   status: 'idle',
@@ -681,17 +686,18 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   automixState: null,
   mixing: false,
 
-  playTracks(tracks, startIndex, source) {
+  playTracks(tracks, startIndex, source, continuing = false) {
     if (!tracks.length) return;
     const { queue, index, shuffle } = get();
     const built = buildContextQueue(queue, index, tracks, startIndex, source);
-    if (shuffle) {
+    const playlistContinuation = continuing ? source : null;
+    if (shuffle && !continuing) {
       canonical = positions(built.timeline);
-      set({ queue: shuffledStartingOrder(built.timeline, built.startIndex) });
+      set({ queue: shuffledStartingOrder(built.timeline, built.startIndex), playlistContinuation, playlistPageFailed: false });
       void startAt(0);
     } else {
       canonical = null;
-      set({ queue: built.timeline });
+      set({ queue: built.timeline, playlistContinuation, playlistPageFailed: false, ...(continuing && { shuffle: false }) });
       void startAt(built.startIndex);
     }
     intent();
@@ -700,9 +706,17 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   playTrack(track, source) {
     const { queue, index } = get();
     canonical = null;
-    set({ queue: buildOneOffQueue(queue, index, track, source) });
+    set({ queue: buildOneOffQueue(queue, index, track, source), playlistContinuation: null });
     void startAt(0);
     intent();
+  },
+
+  appendPlaylistTracks(tracks, source) {
+    const { queue, index, playlistContinuation } = get();
+    if (!tracks.length || playlistContinuation !== source) return;
+    const autoplayAt = queue.findIndex((entry, i) => i > index && entry.tier === 'autoplay');
+    const at = autoplayAt < 0 ? queue.length : autoplayAt;
+    set({ queue: [...queue.slice(0, at), ...tracks.map((track) => asEntry(track, 'context', source)), ...queue.slice(at)] });
   },
 
   async startRadio(track) {
@@ -711,10 +725,10 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     const alreadyPlaying = before.queue[before.index]?.track.videoId === track.videoId;
     if (alreadyPlaying) {
       // The song plays on; the rest of the queue is about to be its station.
-      set({ queue: before.queue.slice(0, before.index + 1) });
+      set({ queue: before.queue.slice(0, before.index + 1), playlistContinuation: null });
     } else {
       canonical = null;
-      set({ queue: [asEntry(track, 'context', source)] });
+      set({ queue: [asEntry(track, 'context', source)], playlistContinuation: null });
       void startAt(0);
     }
     intent();
@@ -771,7 +785,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     if (target === index) return;
     const jumped = applyJump(queue, index, target);
     if (!jumped) return;
-    set({ queue: jumped.timeline });
+    set({ queue: jumped.timeline, ...(queue[target]?.tier === 'autoplay' && { playlistContinuation: null }) });
     void startAt(jumped.index);
     intent();
   },
@@ -866,7 +880,8 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   },
 
   toggleShuffle() {
-    const { queue, index, shuffle } = get();
+    const { queue, index, shuffle, playlistContinuation } = get();
+    if (playlistContinuation) return;
     const head = queue.slice(0, index + 1);
     const upcoming = queue.slice(index + 1);
     if (!shuffle) {
@@ -1059,8 +1074,9 @@ type NextPlan = { kind: 'repeat-one' } | { kind: 'index'; queue: QueueEntry[]; i
  * ending (repeat-one replays it); a Next tap moves on regardless.
  */
 function planNext(auto: boolean): NextPlan | null {
-  const { queue, index, repeat } = usePlayer.getState();
+  const { queue, index, repeat, playlistContinuation, playlistPageFailed } = usePlayer.getState();
   if (auto && repeat === 'one') return { kind: 'repeat-one' };
+  if (playlistContinuation && !playlistPageFailed && (index + 1 >= queue.length || queue[index + 1]?.tier === 'autoplay')) return null;
   if (index + 1 < queue.length) return { kind: 'index', queue, index: index + 1 };
   if (repeat !== 'off' && queue.length) {
     // Round again: the hand-queued tracks have had their turn; the context repeats.
@@ -1074,6 +1090,26 @@ function planNext(auto: boolean): NextPlan | null {
 
 async function advance(auto: boolean, autoplay = true): Promise<void> {
   let plan = planNext(auto);
+  const started = usePlayer.getState();
+  if (!plan && started.playlistContinuation && !started.playlistPageFailed) {
+    const entryId = started.queue[started.index]?.entryId;
+    const waited = await new Promise<boolean>((resolve) => {
+      const unsubscribe = usePlayer.subscribe((current) => {
+        if ((current.playlistContinuation && current.playlistContinuation !== started.playlistContinuation) ||
+          current.queue[current.index]?.entryId !== entryId ||
+          current.status !== started.status) {
+          unsubscribe();
+          resolve(false);
+        } else if (planNext(auto) || !current.playlistContinuation || current.playlistPageFailed) {
+          unsubscribe();
+          resolve(true);
+        }
+      });
+    });
+    const current = usePlayer.getState();
+    if (!waited || current.queue[current.index]?.entryId !== entryId) return;
+    plan = planNext(auto);
+  }
   if (!plan && usePlayer.getState().autoplay) {
     await refillAutoplay(true);
     plan = planNext(auto);
@@ -1141,7 +1177,8 @@ const exhaustedSeeds = new Set<string>();
  * queue watchdog, ensureAutoplay).
  */
 function refillAutoplay(force = false, anySeed = false): Promise<void> {
-  const { autoplay, repeat, queue, index } = usePlayer.getState();
+  const { autoplay, repeat, queue, index, playlistContinuation, playlistPageFailed } = usePlayer.getState();
+  if (playlistContinuation && !playlistPageFailed) return Promise.resolve();
   if (!autoplay || repeat !== 'off' || index < 0) return Promise.resolve();
   // A party's AutoPlay goes through the server (party/partySync.ts), never straight onto this queue.
   if (partyHooks?.inParty()) return Promise.resolve();
@@ -1744,7 +1781,7 @@ export const partyPlayer = {
   /** Puts the party's running order on the player at [index], at [startSec]; starts it only when [play]. */
   load(tracks: Track[], tiers: ('user' | 'autoplay')[], index: number, startSec: number, play: boolean): Promise<void> {
     canonical = null;
-    usePlayer.setState({ queue: tracks.map((t, i) => asEntry(t, tiers[i] ?? 'user', PARTY_SOURCE)) });
+    usePlayer.setState({ queue: tracks.map((t, i) => asEntry(t, tiers[i] ?? 'user', PARTY_SOURCE)), playlistContinuation: null });
     return startAt(index, { startSec, autoplay: play });
   },
   play(): void {

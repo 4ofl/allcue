@@ -1,3 +1,4 @@
+import { ListMusic } from 'lucide-react';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { PauseIcon, PlayIcon } from '@/components/icons/Transport';
 import type { MusicItem } from '@/data/music/types';
@@ -61,8 +62,8 @@ function PlayPlatter({ item }: { item: MusicItem }) {
 }
 
 /** The artwork with its hover scrim, linking to the item or playing it. */
-function LockupArtwork({ item, width, aspect }: { item: MusicItem; width: number; aspect: number }) {
-  const href = hrefFor(item);
+function LockupArtwork({ item, width, aspect, to }: { item: MusicItem; width: number; aspect: number; to?: string | undefined }) {
+  const href = to ?? hrefFor(item);
   const current = usePlayer((s) =>
     isMusicItemCurrent(
       s.nowPlaying?.videoId,
@@ -75,6 +76,11 @@ function LockupArtwork({ item, width, aspect }: { item: MusicItem; width: number
   return (
     <div className="group/art relative rounded-artwork-md">
       <Artwork src={item.thumbnail} displayWidth={width} aspect={aspect} radius="var(--radius-artwork-medium)" />
+      {to && !item.thumbnail && (
+        <span className="pointer-events-none absolute inset-0 grid place-items-center text-tertiary" aria-hidden="true">
+          <ListMusic className="size-1/4" strokeWidth={1.5} />
+        </span>
+      )}
       {current && (
         <PlayingIndicator
           playing={playing}
@@ -102,11 +108,11 @@ function LockupArtwork({ item, width, aspect }: { item: MusicItem; width: number
 }
 
 /** Square lockup (report §2): artwork, hover scrim with play platter, title and subtitle. */
-export function SquareLockup({ item, width = 220 }: { item: MusicItem; width?: number }) {
-  const href = hrefFor(item);
+export function SquareLockup({ item, width = 220, to }: { item: MusicItem; width?: number; to?: string }) {
+  const href = to ?? hrefFor(item);
   return (
     <div className={lockup}>
-      <LockupArtwork item={item} width={Math.max(width, 280)} aspect={1} />
+      <LockupArtwork item={item} width={Math.max(width, 280)} aspect={1} to={to} />
       <div className={caption}>
         <div className={title}>
           {href ? (

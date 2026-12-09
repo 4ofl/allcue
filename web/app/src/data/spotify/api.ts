@@ -34,6 +34,18 @@ export function fetchSpotifyPlaylistInfo(playlistId: string) {
   return bridge().call('spotify.playlist', { playlistId }, { timeoutMs: 30_000 });
 }
 
+export function fetchPublicSpotifyPlaylist(id: string) {
+  return bridge().call('spotify.publicPlaylist', { id }, { timeoutMs: 15_000 });
+}
+
+export function fetchPublicSpotifyPlaylistPage(id: string, offset: number) {
+  return bridge().call('spotify.publicPlaylistPage', { id, offset }, { timeoutMs: 28_000 });
+}
+
+export function fetchPublicSpotifyTrack(id: string) {
+  return bridge().call('spotify.publicTrack', { id }, { timeoutMs: 15_000 });
+}
+
 /** Every track of a playlist; [onPage] gets the running list after each page, so a long one fills in. */
 export async function fetchSpotifyTracks(playlistId: string, onPage: (soFar: SpotifyTrack[], total: number) => void): Promise<SpotifyTrack[]> {
   const out: SpotifyTrack[] = [];
@@ -77,11 +89,12 @@ const matched = new Map<string, Track | null>();
 
 /**
  * The YouTube Music song that is [track], or null if there is none:
- * the best candidate by title, artist, length and album, and failing that
- * the search's first hit (SpotifyImporter.matchTrack).
+ * the best candidate by title, artist, length and album.
  */
 export async function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
-  if (matched.has(track.id)) return matched.get(track.id)!;
+  if (!track.title.trim() || !track.artist.trim()) return null;
+  const key = JSON.stringify([track.id, track.title, track.artist, track.durationMs, track.album]);
+  if (matched.has(key)) return matched.get(key)!;
   const query = [track.title, track.artist].filter((s) => s.trim()).join(' ');
   const candidates = await searchSongs(query);
   const target = {
@@ -91,9 +104,10 @@ export async function matchToYouTube(track: SpotifyTrack): Promise<Track | null>
     album: track.album,
   };
   const scored = best(candidates.map((c) => ({ ...candidateOf(c), track: c })), target);
-  const found = scored?.track ?? candidates[0] ?? null;
+  const found = scored?.track ?? null;
   const result = found && { ...found, thumbnail: found.thumbnail ?? track.imageUrl };
-  matched.set(track.id, result);
+  if (matched.size >= 1000) matched.delete(matched.keys().next().value!);
+  matched.set(key, result);
   return result;
 }
 

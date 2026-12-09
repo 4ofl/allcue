@@ -45,6 +45,8 @@ import {
   useSignedIn,
 } from '@/data/music/queries';
 import type { Track } from '@/data/music/types';
+import { saveLocalTrack, useLocalPlaylists } from '@/data/music/localPlaylists';
+import { isLocalAudio } from '@/data/music/localLibrary';
 import { ensureAddonsLoaded, useAddons } from '@/addons/store';
 import { useUpgrades } from '@/addons/upgrade';
 import { config } from '@/config';
@@ -80,6 +82,37 @@ const isAddonKey = (videoId: string) => videoId.startsWith('src:');
 
 /** The link YouTube Music's own Share gives. */
 const shareUrl = (videoId: string) => `https://music.youtube.com/watch?v=${videoId}`;
+
+function LocalPlaylistChoices({ track, onDone, onBack }: { track: Track; onDone: () => void; onBack: () => void }) {
+  const playlists = useLocalPlaylists();
+  const [saving, setSaving] = useState(false);
+  const navigate = useNavigate();
+  const add = async (id: string) => {
+    setSaving(true);
+    try {
+      if (!await saveLocalTrack(id, track)) throw new Error('Playlist unavailable');
+      onDone();
+      toast('Added to local playlist');
+    } catch {
+      setSaving(false);
+      toast('Couldn’t add to the playlist');
+    }
+  };
+  return (
+    <>
+      <MenuItem icon={<ChevronLeft size={14} />} onSelect={onBack}>Back</MenuItem>
+      <MenuHeader>Local playlists</MenuHeader>
+      {playlists.data?.map((playlist) => (
+        <MenuItem key={playlist.id} disabled={saving} onSelect={() => void add(playlist.id)}>{playlist.title}</MenuItem>
+      ))}
+      <MenuItem onSelect={() => {
+        onDone();
+        useUi.getState().setFullScreen(false);
+        navigate('/collection/playlists');
+      }}>Manage local playlists</MenuItem>
+    </>
+  );
+}
 
 function PlaylistChoices({ videoId, onDone, onBack }: { videoId: string; onDone: () => void; onBack: () => void }) {
   const options = usePlaylistOptions(videoId, true);
@@ -392,7 +425,7 @@ function TrackMenuItems({
   source?: QueueSource | null;
   onClose: () => void;
 }) {
-  const [view, setView] = useState<'main' | 'playlists' | 'sleep-timer'>('main');
+  const [view, setView] = useState<'main' | 'playlists' | 'local-playlists' | 'sleep-timer'>('main');
   const signedIn = useSignedIn();
   const automix = usePlayer((s) => s.automix);
   const sleepEndsAt = useSleepTimer((s) => s.endsAt);
@@ -405,13 +438,16 @@ function TrackMenuItems({
   if (view === 'playlists') {
     return <PlaylistChoices videoId={track.videoId} onDone={onClose} onBack={() => setView('main')} />;
   }
+  if (view === 'local-playlists') {
+    return <LocalPlaylistChoices track={track} onDone={onClose} onBack={() => setView('main')} />;
+  }
   if (view === 'sleep-timer') {
     return <SleepTimerChoices onBack={() => setView('main')} onDone={onClose} />;
   }
 
   const { playNext, addToQueue, startRadio } = usePlayer.getState();
   const nowPlaying = variant === 'now-playing';
-  const isAddonTrack = isAddonKey(track.videoId);
+  const isAddonTrack = isAddonKey(track.videoId) || isLocalAudio(track.videoId);
   const removal = !nowPlaying && signedIn && !isAddonTrack ? (track.removal ?? null) : null;
   const historyToken =
     !nowPlaying && signedIn && !isAddonTrack && (track.historyToken ?? null) && (!source || source.type === 'library')
@@ -473,6 +509,9 @@ function TrackMenuItems({
       )}
 
       <MenuSeparator />
+      <MenuItem icon={<AddToPlaylistIcon size={17} />} trailing={<ChevronRight size={14} />} onSelect={() => setView('local-playlists')}>
+        Add to local playlist
+      </MenuItem>
       {!isAddonTrack && (
         <MenuItem
           icon={<RadioIcon size={17} />}

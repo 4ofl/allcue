@@ -12,6 +12,7 @@ import {
 import * as discord from './discord';
 import { grantedOrigins, lyricsFetch, requestOrigins } from './lyricsFetch';
 import * as spotify from './spotify';
+import { publicPlaylist, publicPlaylistPage, publicTrack } from './spotifyPublic';
 import { authState, invalidateAccounts, isSessionCookie, selectChannel, setConnected } from './ytAuth';
 import { ytFetch } from './ytFetch';
 
@@ -91,6 +92,14 @@ export function createDispatcher(host: DispatchHost): (request: BridgeRequest) =
         case 'spotify.authState': {
           if ((request as BridgeRequest<'spotify.authState'>).params.refresh) spotify.invalidateSession();
           return okResponse<'spotify.authState'>(request.id, await spotify.authState());
+        }
+        case 'spotify.publicTrack':
+          return okResponse<'spotify.publicTrack'>(request.id, await publicTrack((request as BridgeRequest<'spotify.publicTrack'>).params.id));
+        case 'spotify.publicPlaylist':
+          return okResponse<'spotify.publicPlaylist'>(request.id, await publicPlaylist((request as BridgeRequest<'spotify.publicPlaylist'>).params.id));
+        case 'spotify.publicPlaylistPage': {
+          const { id, offset } = (request as BridgeRequest<'spotify.publicPlaylistPage'>).params;
+          return okResponse<'spotify.publicPlaylistPage'>(request.id, await publicPlaylistPage(id, offset));
         }
         case 'spotify.setConnected': {
           const state = await spotify.setConnected((request as BridgeRequest<'spotify.setConnected'>).params.connected === true);

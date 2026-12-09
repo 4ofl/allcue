@@ -52,6 +52,7 @@ const GUEST_LIBRARY: NavItem[] = [
   { to: '/collection/recents', label: 'Recents', Icon: RecentlyAddedIcon },
   { to: '/collection/downloads', label: 'Downloads', Icon: DownloadsIcon },
   { to: '/collection/files', label: 'Local Files', Icon: LocalFilesIcon },
+  { to: '/collection/playlists', label: 'Local Playlists', Icon: AllPlaylistsIcon },
 ];
 
 const LIBRARY_ICONS: Record<Exclude<LibrarySection, 'playlists'>, NavItem['Icon']> = {
@@ -260,7 +261,7 @@ export function Sidebar() {
         <div className="relative z-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-1 [mask-image:linear-gradient(180deg,transparent_0%,#000_10px,#000_calc(100%-12px),transparent_100%)] [scrollbar-width:none]">
           <NavList items={PRIMARY} onNavigate={close} />
           <h2 className={sectionHeader}>Library</h2>
-          <NavList items={config.desktop ? GUEST_LIBRARY : GUEST_LIBRARY.slice(0, 1)} onNavigate={close} />
+          <NavList items={config.desktop ? GUEST_LIBRARY : GUEST_LIBRARY.filter(({ to }) => to === '/collection/recents' || to === '/collection/playlists')} onNavigate={close} />
           {signedIn && <LibraryNav onNavigate={close} />}
           {spotifySignedIn && <SpotifyNav onNavigate={close} />}
         </div>

@@ -2,6 +2,7 @@ import { Search, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useSuggestions } from '@/data/music/queries';
+import { parseMusicLink } from '@/data/music/musicLink';
 import type { MusicItem } from '@/data/music/types';
 import { Artwork } from './Artwork';
 import { hrefFor } from './links';
@@ -22,7 +23,8 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
   const navigate = useNavigate();
-  const suggestions = useSuggestions(open ? value : '');
+  const pastedLink = parseMusicLink(value);
+  const suggestions = useSuggestions(open && !pastedLink ? value : '');
   // A suggestion's track menu takes focus when it opens (Menu focuses its
   // first item), which would otherwise read as the field blurring and close
   // the dropdown under the open menu. While a menu is open the blur close is
@@ -41,7 +43,7 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
     ...(suggestions.data?.queries ?? []).map((q) => ({ kind: 'query' as const, ...q })),
     ...(suggestions.data?.items ?? []).map((item) => ({ kind: 'item' as const, item })),
   ];
-  const showList = open && value.trim().length > 0 && options.length > 0;
+  const showList = open && !pastedLink && value.trim().length > 0 && options.length > 0;
 
   const pick = (option: Option | undefined) => {
     if (menuOpen.current) return;
@@ -64,7 +66,7 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
-          pick(active >= 0 ? options[active] : undefined);
+          pick(!pastedLink && active >= 0 ? options[active] : undefined);
         }}
       >
         <Search size={15} strokeWidth={2.4} className="pointer-events-none absolute left-2.5 text-secondary" aria-hidden="true" />
@@ -73,7 +75,7 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
           className="h-[38px] w-full rounded-pill border border-search-border bg-page pt-1.5 pr-[30px] pb-[5px] pl-7 type-body text-primary placeholder:text-tertiary [&::-webkit-search-cancel-button]:hidden"
           type="search"
           value={value}
-          placeholder="Artists, Songs, Lyrics, and More"
+          placeholder="Search music or paste a link"
           aria-label="Search"
           role="combobox"
           aria-expanded={showList}

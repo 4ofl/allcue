@@ -11,6 +11,7 @@ import { useExtension } from '@/extension/useExtension';
 import { isMobileBrowser } from '@/lib/platform';
 import { useUi } from '@/state/ui';
 import { startConfigSync } from '@/desktopConfigSync';
+import { resumePlaylistImports } from '@/data/music/localPlaylists';
 import { useDesktopPlaybackSync } from '@/desktopPlaybackSync';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
 import { Banner, bannerButtonClass } from './Banner';
@@ -58,6 +59,10 @@ export function AppShell() {
   // Desktop app: persist & restore last played track + timestamp (local or YouTube account).
   useDesktopPlaybackSync();
   const extension = useExtension();
+  const searchReady = extension.state === 'present' && extension.extension.info.capabilities.includes('yt');
+  useEffect(() => {
+    if (searchReady) void resumePlaylistImports().catch(console.error);
+  }, [searchReady]);
   const bannerDismissed = useUi((s) => s.installBannerDismissed);
   const dismissBanner = useUi((s) => s.dismissInstallBanner);
   const fullScreen = useUi((s) => s.fullScreen);

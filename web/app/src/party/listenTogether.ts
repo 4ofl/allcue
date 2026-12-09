@@ -149,21 +149,22 @@ async function sha256(value: string): Promise<string> {
   return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/**
- * Who this device jams as: the YouTube Music account it's signed in with
- * (prompt §8; the phone requires a signed-in account too). The id is a hash of
- * the login and channel, never either of them.
- */
+/** The existing account identity, or this installation's stable guest identity. */
 async function identity(): Promise<Omit<JoinRequest, 'maxMembers' | 'autoplayEnabled'>> {
   const auth = ytAuthSnapshot();
   const active = auth.signedIn ? auth.active : null;
-  if (!active) throw new PartyError('not_signed_in', 'Sign in to YouTube Music to listen together.');
-  const name = partySettings().nickname.trim() || active.name;
+  const name = partySettings().nickname.trim() || active?.name;
+  if (!name) throw new PartyError('guest_name_required', 'Enter a nickname to listen together as a guest.');
+  if (new TextEncoder().encode(name).length > 80) {
+    throw new PartyError('guest_name_too_long', 'Use a shorter name for Listen Together.');
+  }
+  const installation = deviceId();
+  const identityKey = active ? `${active.authUser}:${active.id}` : `guest:${installation}`;
   return {
-    userId: (await sha256(`${active.authUser}:${active.id}`)).slice(0, 32),
-    deviceId: deviceId(),
+    userId: (await sha256(identityKey)).slice(0, 32),
+    deviceId: installation,
     displayName: name,
-    avatarUrl: active.avatarUrl?.startsWith('http') ? active.avatarUrl : null,
+    avatarUrl: active?.avatarUrl?.startsWith('http') ? active.avatarUrl : null,
   };
 }
 
@@ -177,6 +178,7 @@ async function errorOf(response: Response): Promise<PartyError> {
 }
 
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+  if (url.startsWith('/')) throw new PartyError('server_required', 'Enter a Listen Together server address first.');
   let response: Response;
   try {
     response = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...init.headers } });

@@ -111,6 +111,12 @@ export interface SpotifyTrack {
   imageUrl: string | null;
 }
 
+export interface PublicSpotifyPlaylist extends SpotifyPlaylist {
+  tracks: SpotifyTrack[];
+  /** The public embed may expose only an initial portion of the playlist. */
+  partial: boolean;
+}
+
 /** One page of a Spotify list: `raw` counts the entries before filtering, which is what advances the offset. */
 export interface SpotifyPage<T> {
   items: T[];
@@ -233,6 +239,9 @@ export interface BridgeMethods {
   'lyrics.requestPermissions': { params: { origins: string[] }; result: Record<string, never> };
   /** `refresh` drops the cached tokens and asks Spotify again. */
   'spotify.authState': { params: { refresh?: boolean }; result: SpotifyAuthState };
+  'spotify.publicTrack': { params: { id: string }; result: SpotifyTrack };
+  'spotify.publicPlaylist': { params: { id: string }; result: PublicSpotifyPlaylist };
+  'spotify.publicPlaylistPage': { params: { id: string; offset: number }; result: SpotifyPage<SpotifyTrack> };
   'spotify.setConnected': { params: { connected: boolean }; result: SpotifyAuthState };
   /** Opens Spotify's sign-in in a tab; the state event follows once `sp_dc` arrives. */
   'spotify.signIn': { params: Record<string, never>; result: Record<string, never> };

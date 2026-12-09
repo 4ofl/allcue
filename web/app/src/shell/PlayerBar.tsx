@@ -50,6 +50,7 @@ export function PlayerBar() {
   const loading = usePlayer((s) => s.status === 'loading' || s.status === 'buffering');
   const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || s.repeat !== 'off' || (s.autoplay && s.index >= 0));
   const shuffle = usePlayer((s) => s.shuffle);
+  const loadingPlaylist = usePlayer((s) => s.playlistContinuation !== null);
   const repeat = usePlayer((s) => s.repeat);
   const prevPulse = usePlayer((s) => s.prevPulse);
   const nextPulse = usePlayer((s) => s.nextPulse);
@@ -184,6 +185,7 @@ export function PlayerBar() {
           <button
             className={toggle}
             aria-label="Shuffle"
+            disabled={loadingPlaylist}
             aria-pressed={shuffle}
             onClick={() => (setShufflePulse((n) => n + 1), toggleShuffle())}
           >

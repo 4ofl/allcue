@@ -3,6 +3,7 @@ import { FolderOpen, Music2, Play, Plus } from 'lucide-react';
 import { Navigate, useParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState } from '@/components/music/States';
+import { TrackMenu } from '@/components/music/TrackMenu';
 import { audioTrack, useRecents } from '@/data/music/localLibrary';
 import { desktop } from '@/desktop';
 import { usePlayer } from '@/state/player';
@@ -85,6 +86,7 @@ export default function LocalLibraryPage() {
                   onClick={() => usePlayer.getState().addToQueue([track], source)}
                   aria-label={`Add ${track.title} to queue`}
                 ><Plus size={16} /></button>
+                <TrackMenu track={track} source={source} className="grid size-9 flex-none place-items-center rounded-lg text-secondary hover:bg-quinary" />
               </li>
             ))}
           </ul>

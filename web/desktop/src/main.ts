@@ -197,7 +197,8 @@ function serveBridge(): void {
     }
     const anonymousYoutube = message.method === 'yt.fetch' &&
       !(message as BridgeRequest<'yt.fetch'>).params?.auth;
-    if (!anonymousYoutube && message.method !== 'ping' &&
+    const publicSpotify = message.method === 'spotify.publicTrack' || message.method === 'spotify.publicPlaylist' || message.method === 'spotify.publicPlaylistPage';
+    if (!anonymousYoutube && !publicSpotify && message.method !== 'ping' &&
         message.method !== 'lyrics.fetch' && message.method !== 'lyrics.permissions' &&
         message.method !== 'lyrics.requestPermissions') {
       return errorResponse(message.id, 'forbidden', 'Account integrations are disabled in this AllCue build.');

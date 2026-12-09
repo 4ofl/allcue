@@ -34,6 +34,7 @@ import { UpNext } from './UpNext';
 import { MixWindowHighlight, NerdStats } from './NerdStats';
 import { QualityBadge } from './QualityBadge';
 import { useScrubber } from './useScrubber';
+import { BestPartButton } from './BestPartButton';
 import { VideoQuality } from './VideoQuality';
 import { VOLUME_LEAVE_GRACE_MS, VolumeControl } from './VolumeControl';
 
@@ -112,6 +113,7 @@ function Scrubber({ paused = false }: { paused?: boolean }) {
   const { bar, elapsed, remaining, mixLabel, dragging, handlers } = useScrubber(paused);
   return (
     <div className="group/scrub" data-dragging={dragging || undefined}>
+      <div className="flex h-7 items-start">{!paused && <BestPartButton />}</div>
       {/* A taller hit area than the line it carries. */}
       <div className="group/hit flex h-4 cursor-pointer touch-none items-center" {...handlers}>
         <div
@@ -153,6 +155,7 @@ function Transport() {
   const loading = usePlayer((s) => s.status === 'loading' || s.status === 'buffering');
   const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || s.repeat !== 'off' || (s.autoplay && s.index >= 0));
   const shuffle = usePlayer((s) => s.shuffle);
+  const loadingPlaylist = usePlayer((s) => s.playlistContinuation !== null);
   const repeat = usePlayer((s) => s.repeat);
   const prevPulse = usePlayer((s) => s.prevPulse);
   const nextPulse = usePlayer((s) => s.nextPulse);
@@ -165,6 +168,7 @@ function Transport() {
       <button
         className={toggle}
         aria-label="Shuffle"
+        disabled={loadingPlaylist}
         aria-pressed={shuffle}
         onClick={() => (setShufflePulse((n) => n + 1), toggleShuffle())}
       >

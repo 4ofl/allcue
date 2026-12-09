@@ -62,15 +62,6 @@ export default function ListenTogetherPage() {
   );
 }
 
-function SignInFirst() {
-  return (
-    <p className={`${settingsUi.footer} mb-4`}>
-      Listen Together uses your YouTube Music account for your name and picture in the party. Sign in on music.youtube.com,
-      then come back.
-    </p>
-  );
-}
-
 function StartOrJoin({ signedIn }: { signedIn: boolean }) {
   const navigate = useNavigate();
   const [code, setCode] = useState('');
@@ -87,14 +78,14 @@ function StartOrJoin({ signedIn }: { signedIn: boolean }) {
       <p className={lede}>
         Listen to the same music at the same moment with up to five devices. Anyone in the party can play, pause and skip.
       </p>
-      {!signedIn && <SignInFirst />}
+      {!signedIn && <p className={lede}>Enter a nickname below to listen together as a guest.</p>}
       <section className={settingsUi.group}>
         <div className={settingsUi.row}>
           <span className={settingsUi.rowText}>
             <span>Start a Party</span>
             <span className={settingsUi.rowDetail}>Whatever you’re playing comes with you.</span>
           </span>
-          <button className={primary} disabled={!signedIn || create.isPending} onClick={() => create.mutate()}>
+          <button className={primary} disabled={(!signedIn && !settings.nickname.trim()) || create.isPending} onClick={() => create.mutate()}>
             {create.isPending ? 'Starting…' : 'Start'}
           </button>
         </div>
@@ -129,7 +120,7 @@ function StartOrJoin({ signedIn }: { signedIn: boolean }) {
           <span>Name in parties</span>
           <input
             className={settingsUi.input}
-            placeholder="Your YouTube name"
+            placeholder={signedIn ? 'Your YouTube name' : 'Guest nickname'}
             value={settings.nickname}
             maxLength={80}
             onChange={(e) => update({ nickname: e.currentTarget.value })}
@@ -152,6 +143,7 @@ function StartOrJoin({ signedIn }: { signedIn: boolean }) {
 
 /** An invite: who's in it, then a tap to join (the tap also lets the browser start audio). */
 function InviteCard({ code, server, signedIn }: { code: string; server: string | null; signedIn: boolean }) {
+  const [nickname, setNickname] = useState(() => partySettings().nickname);
   const preview = useQuery({ queryKey: ['party', 'preview', code, server], queryFn: () => previewParty(code, server), retry: false });
   const join = useMutation({ mutationFn: () => joinParty(code, server) });
   const data = preview.data;
@@ -173,10 +165,19 @@ function InviteCard({ code, server, signedIn }: { code: string; server: string |
           </div>
         </>
       )}
-      {!signedIn && <SignInFirst />}
+      {!signedIn && (
+        <label className="flex max-w-full flex-col items-center gap-2">
+          Guest nickname
+          <input className={settingsUi.input} value={nickname} maxLength={80}
+            onChange={(event) => {
+              setNickname(event.currentTarget.value);
+              savePartySettings({ nickname: event.currentTarget.value });
+            }} />
+        </label>
+      )}
       <button
         className="mt-1.5 flex-none rounded-pill bg-key-bg px-7 py-2.5 type-title-3-emphasized text-white disabled:opacity-45"
-        disabled={!signedIn || join.isPending || data?.isFull || preview.isError}
+        disabled={(!signedIn && !nickname.trim()) || join.isPending || data?.isFull || preview.isError}
         onClick={() => join.mutate()}
       >
         {data?.isFull ? 'This party is full' : join.isPending ? 'Joining…' : 'Tap to Join'}

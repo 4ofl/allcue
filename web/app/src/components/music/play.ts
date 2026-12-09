@@ -40,14 +40,17 @@ function prepared(tracks: Track[], { fallbackArtwork, fallbackArtists }: ListCon
 }
 
 /** An album, playlist or list of songs, from [startIndex]: the list becomes the queue's context. */
-export function playList(tracks: Track[], startIndex: number, context: ListContext) {
-  usePlayer.getState().playTracks(prepared(tracks, context), startIndex, context.source);
+export function playList(tracks: Track[], startIndex: number, context: ListContext, continuing = false) {
+  usePlayer.getState().playTracks(prepared(tracks, context), startIndex, context.source, continuing);
 }
 
 /** The header's Shuffle: shuffle on, and the list from a random track. */
 export function shuffleList(tracks: Track[], context: ListContext) {
   if (!tracks.length) return;
   const player = usePlayer.getState();
-  if (!player.shuffle) player.toggleShuffle();
+  if (!player.shuffle) {
+    if (player.playlistContinuation) usePlayer.setState({ playlistContinuation: null });
+    player.toggleShuffle();
+  }
   player.playTracks(prepared(tracks, context), Math.floor(Math.random() * tracks.length), context.source);
 }

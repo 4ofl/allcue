@@ -6,6 +6,7 @@ import { addonName, ensureAddonsLoaded, useAddons } from '@/addons/store';
 import { TrackList } from '@/components/music/TrackList';
 import { config } from '@/config';
 import type { Track } from '@/data/music/types';
+import { parseMusicLink, resolveMusicLink, type MusicLink } from '@/data/music/musicLink';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { Artwork } from '@/components/music/Artwork';
 import { CategoryTiles } from '@/components/music/CategoryTiles';
@@ -62,8 +63,8 @@ const topMenu =
   'absolute right-2 bottom-2 z-3 grid size-7 place-items-center rounded-full text-key opacity-0 transition-opacity duration-100 ease-in group-hover/top:opacity-100 focus-visible:opacity-100 hover:bg-quinary data-open:opacity-100';
 const topText = 'flex min-w-0 flex-col gap-0.5';
 
-function TopResult({ item }: { item: MusicItem }) {
-  const href = hrefFor(item);
+function TopResult({ item, to }: { item: MusicItem; to?: string }) {
+  const href = to ?? hrefFor(item);
   const playable = item.kind === 'song' || item.kind === 'video';
   const current = usePlayer((s) => {
     const activeSource = s.nowPlaying ? (s.queue[s.index]?.source ?? null) : null;
@@ -233,10 +234,31 @@ function ScopePicker({ scope, onChange }: { scope: 'music' | 'addons'; onChange:
 }
 
 /** Search (report §6): a sticky bar with the field, then categories or grouped results. */
+function LinkResult({ link }: { link: MusicLink }) {
+  const result = useQuery({
+    queryKey: ['music-link', link.kind, link.id], queryFn: () => resolveMusicLink(link), retry: false,
+  });
+  if (result.isPending) return <ResultsSkeleton />;
+  if (result.data) {
+    return <><h2 className={sectionTitle}>Link result</h2><div className={topGrid}><TopResult {...result.data} /></div></>;
+  }
+  return (
+    <div className="flex flex-col items-center">
+      {result.isError
+        ? <LoadError error={result.error} onRetry={() => void result.refetch()} />
+        : <EmptyState title="No playable match" detail="AllCue couldn’t find a playable result for this link." />}
+      <a href={link.url} target="_blank" rel="noreferrer" className="my-3 text-key hover:underline">
+        {link.kind.startsWith('spotify') ? 'Open in Spotify' : 'Open in YouTube'}
+      </a>
+    </div>
+  );
+}
+
 export default function SearchPage() {
   const { missing } = useYouTubeReady();
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
+  const link = parseMusicLink(query);
   const scope = config.desktop && params.get('in') === 'addons' ? 'addons' : 'music';
   const setSearch = (q: string, nextScope = scope) =>
     setParams({ ...(q ? { q } : {}), ...(nextScope === 'addons' ? { in: 'addons' } : {}) });
@@ -252,7 +274,9 @@ export default function SearchPage() {
         <SearchField initial={query} onSearch={(q) => setSearch(q)} />
       </div>
       <ScopePicker scope={scope} onChange={(next) => setSearch(query, next)} />
-      {scope === 'addons' ? (
+      {link && !missing ? (
+        <LinkResult link={link} />
+      ) : scope === 'addons' ? (
         query ? (
           <AddonResults query={query} />
         ) : (
