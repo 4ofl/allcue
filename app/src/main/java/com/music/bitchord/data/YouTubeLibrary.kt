@@ -12,6 +12,8 @@ import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.android.gms.common.api.Scope
 import com.music.bitchord.data.backup.DriveAuth
 import com.music.bitchord.data.backup.await
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.playback.ContinuationPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
@@ -27,6 +29,7 @@ import java.time.format.DateTimeParseException
 
 /** Play services selects the OAuth client registered for this package and signing certificate. */
 internal object YouTubeLibrary {
+    const val PLAYLIST_PREFIX = "youtube:playlist:"
     private const val ACCOUNT_TYPE = "com.google"
     private const val PREFS = "allcue_youtube_connection"
     private const val ACCOUNT = "account"
@@ -58,7 +61,21 @@ internal object YouTubeLibrary {
         val owner: String?,
         val thumbnailUrl: String?,
         val addedAt: Long?,
-    )
+    ) {
+        fun toPlayableSong(): Song? {
+            val idToPlay = videoId ?: return null
+            val name = title ?: return null
+            if (name == "Deleted video" || name == "Private video") return null
+            return Song(
+                videoId = idToPlay,
+                setVideoId = id,
+                title = name,
+                artist = owner.orEmpty(),
+                thumbnailUrl = thumbnailUrl,
+                localDateAddedSeconds = addedAt,
+            )
+        }
+    }
     class PlaylistEntriesUnavailable : IOException("YouTube reported entries but returned none")
     class ApiFailure(val status: Int) : IOException("YouTube API HTTP ${status}")
 
@@ -174,30 +191,53 @@ internal object YouTubeLibrary {
         token: String,
         playlistId: String,
         expectedCount: Int? = null,
-        onPageLoaded: suspend (List<Track>) -> Unit,
+        loadedTracks: List<Track>,
+        pageToken: String?,
+        onPageLoaded: suspend (List<Track>, String) -> Unit,
     ): List<Track> {
         val entries = pages(
             token, "playlistItems", "playlistId", playlistId,
             part = "snippet,contentDetails",
+            initialItems = loadedTracks,
+            initialPageToken = pageToken,
             onPageLoaded = onPageLoaded,
-        ) { item ->
-            val snippet = item.optJSONObject("snippet")
-            Track(
-                id = item.text("id"),
-                videoId = item.optJSONObject("contentDetails")?.text("videoId")
-                    ?: snippet?.optJSONObject("resourceId")?.text("videoId"),
-                title = snippet?.text("title"),
-                owner = snippet?.text("videoOwnerChannelTitle"),
-                addedAt = snippet?.text("publishedAt")?.let(::epochSeconds),
-                thumbnailUrl = snippet?.thumbnail(),
-            )
-        }
+            readItem = ::track,
+        )
         if (entries.isNotEmpty()) return entries
         val count = expectedCount ?: pages(
             token, "playlists", "id", playlistId, part = "snippet,contentDetails", readItem = ::playlist,
         ).firstOrNull()?.itemCount
         if (count == null || count > 0) throw PlaylistEntriesUnavailable()
         return entries
+    }
+
+    /** Fetches the next playable page for the active queue, skipping unavailable rows. */
+    suspend fun playbackPage(token: String, playlistId: String, pageToken: String): ContinuationPage =
+        withContext(Dispatchers.IO) {
+            val seen = mutableSetOf<String>()
+            var next: String? = pageToken
+            while (next != null && seen.add(next)) {
+                ensureActive()
+                val page = fetchPage(token, "playlistItems", "playlistId", playlistId, "snippet,contentDetails", next)
+                val items = page.getJSONArray("items")
+                val songs = (0 until items.length()).mapNotNull { track(items.getJSONObject(it)).toPlayableSong() }
+                next = page.nextPageToken()
+                if (songs.isNotEmpty()) return@withContext ContinuationPage(songs, next)
+            }
+            ContinuationPage(emptyList(), null)
+        }
+
+    private fun track(item: JSONObject): Track {
+        val snippet = item.optJSONObject("snippet")
+        return Track(
+            id = item.text("id"),
+            videoId = item.optJSONObject("contentDetails")?.text("videoId")
+                ?: snippet?.optJSONObject("resourceId")?.text("videoId"),
+            title = snippet?.text("title"),
+            owner = snippet?.text("videoOwnerChannelTitle"),
+            addedAt = snippet?.text("publishedAt")?.let(::epochSeconds),
+            thumbnailUrl = snippet?.thumbnail(),
+        )
     }
 
     private fun playlist(item: JSONObject): Playlist? {
@@ -233,40 +273,57 @@ internal object YouTubeLibrary {
         parameter: String,
         value: String,
         part: String = "snippet",
-        onPageLoaded: (suspend (List<T>) -> Unit)? = null,
+        initialItems: List<T> = emptyList(),
+        initialPageToken: String? = null,
+        onPageLoaded: (suspend (List<T>, String) -> Unit)? = null,
         readItem: (JSONObject) -> T?,
     ): List<T> = withContext(Dispatchers.IO) {
-        val results = mutableListOf<T>()
+        val results = initialItems.toMutableList()
         val seenPages = mutableSetOf<String>()
-        var next: String? = null
+        initialPageToken?.let(seenPages::add)
+        var next = initialPageToken
         do {
             ensureActive()
-            val url = api.newBuilder().addPathSegment(endpoint)
-                .addQueryParameter("part", part)
-                .addQueryParameter("maxResults", "50")
-                .addQueryParameter(parameter, value)
-                .apply { next?.let { addQueryParameter("pageToken", it) } }
-                .build()
-            val request = Request.Builder().url(url)
-                .header("Authorization", "Bearer ${accessToken}")
-                .cacheControl(CacheControl.Builder().noStore().build())
-                .build()
-            val page = Http.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw ApiFailure(response.code)
-                JSONObject(response.body?.string() ?: throw IOException("Empty YouTube response"))
-            }
+            val page = fetchPage(accessToken, endpoint, parameter, value, part, next)
             val items = page.getJSONArray("items")
             for (index in 0 until items.length()) {
                 readItem(items.getJSONObject(index))?.let(results::add)
             }
-            next = page.optString("nextPageToken").takeIf(String::isNotBlank)
+            next = page.nextPageToken()
             next?.let { if (!seenPages.add(it)) throw IOException("Repeated YouTube page token") }
             ensureActive()
-            if (next != null && items.length() > 0 && results.isNotEmpty()) {
-                onPageLoaded?.invoke(results.toList())
+            if (next != null) {
+                onPageLoaded?.invoke(results.toList(), next)
             }
         } while (next != null)
         results
+    }
+
+    private fun JSONObject.nextPageToken(): String? =
+        optString("nextPageToken").takeIf(String::isNotBlank)
+
+    private fun fetchPage(
+        accessToken: String,
+        endpoint: String,
+        parameter: String,
+        value: String,
+        part: String,
+        pageToken: String?,
+    ): JSONObject {
+        val url = api.newBuilder().addPathSegment(endpoint)
+            .addQueryParameter("part", part)
+            .addQueryParameter("maxResults", "50")
+            .addQueryParameter(parameter, value)
+            .apply { pageToken?.let { addQueryParameter("pageToken", it) } }
+            .build()
+        val request = Request.Builder().url(url)
+            .header("Authorization", "Bearer ${accessToken}")
+            .cacheControl(CacheControl.Builder().noStore().build())
+            .build()
+        return Http.client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw ApiFailure(response.code)
+            JSONObject(response.body?.string() ?: throw IOException("Empty YouTube response"))
+        }
     }
 
     @Suppress("DEPRECATION")

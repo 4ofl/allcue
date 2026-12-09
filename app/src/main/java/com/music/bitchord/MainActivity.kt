@@ -3277,8 +3277,13 @@ private fun BitChordApp(
                                 onConnect = connectYouTube,
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
-                                onPlayTracks = { songs, index ->
-                                    playFrom(songs, index, QueueSource(pageRoute.title, PlaybackSourceType.BROWSE, YOUTUBE_PLAYLIST_PREFIX + pageRoute.id))
+                                onPlayTracks = { songs, index, continuation ->
+                                    playFrom(
+                                        songs, index,
+                                        QueueSource(pageRoute.title, PlaybackSourceType.BROWSE, YOUTUBE_PLAYLIST_PREFIX + pageRoute.id),
+                                        boundedContext = continuation != null,
+                                        continuationToken = continuation,
+                                    )
                                 },
                                 contentPadding = listPadding,
                                 songSort = songSort,

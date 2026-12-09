@@ -374,6 +374,7 @@ fun DetailScreen(
     readOnly: Boolean = false,
     canPlaySong: (Song) -> Boolean = { true },
     shuffleEnabled: Boolean = true,
+    noTrackMatchesMessage: String? = null,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     // A folder keeps its own sort — the one its top bar menu sets — rather
@@ -782,7 +783,7 @@ fun DetailScreen(
                     val isCurrentRow = playingRowMatcher(matches.map { it.value }, currentSong)
                     if (matches.isEmpty() && state.data.isNotEmpty()) {
                         item(key = "no-matches") {
-                            MessageState(stringResource(R.string.nothing_matches, query))
+                            MessageState(noTrackMatchesMessage ?: stringResource(R.string.nothing_matches, query))
                         }
                     }
                     itemsIndexed(

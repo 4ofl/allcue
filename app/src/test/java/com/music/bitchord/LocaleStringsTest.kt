@@ -101,6 +101,8 @@ class LocaleStringsTest(private val tag: String) {
             "update_up_to_date",
             "update_check_failed",
             "youtube_playlists_title",
+            "youtube_playlist_loaded_count",
+            "youtube_playlist_still_loading",
             "youtube_readonly_description",
             "youtube_play_services_required",
             "youtube_connection_failed",

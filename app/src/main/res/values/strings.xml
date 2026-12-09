@@ -1560,6 +1560,8 @@
     <string name="youtube_empty_playlist">This playlist is empty.</string>
     <string name="youtube_entries_unavailable">YouTube did not return the entries for this playlist.</string>
     <string name="youtube_track_unavailable">Unavailable video</string>
+    <string name="youtube_playlist_loaded_count">%1$d of %2$d tracks loaded</string>
+    <string name="youtube_playlist_still_loading">Still loading tracks…</string>
     <string name="youtube_library_connect_prompt">Connect YouTube to browse your playlists.</string>
     <string name="youtube_open_channel">Open YouTube channel</string>
     <string name="youtube_open_channel_failed">Could not open YouTube.</string>

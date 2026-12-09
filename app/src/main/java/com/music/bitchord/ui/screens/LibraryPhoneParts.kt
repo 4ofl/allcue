@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
+import com.music.bitchord.data.YouTubeLibrary
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.data.model.ShelfItem
@@ -36,7 +37,7 @@ import com.music.bitchord.ui.replay.ReplayStoryPage
  * Local Music, the song cache when Settings has it shown, and the two remote
  * libraries it can reach.
  */
-internal const val YOUTUBE_PLAYLIST_PREFIX = "youtube:playlist:"
+internal const val YOUTUBE_PLAYLIST_PREFIX = YouTubeLibrary.PLAYLIST_PREFIX
 
 @Composable
 fun libraryLinks(): List<LibraryLink> {

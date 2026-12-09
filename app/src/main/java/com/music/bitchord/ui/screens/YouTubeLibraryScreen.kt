@@ -52,7 +52,7 @@ internal fun YouTubePlaylistScreen(
     onConnect: () -> Unit,
     currentSong: Song?,
     isPlaying: Boolean,
-    onPlayTracks: (List<Song>, Int) -> Unit,
+    onPlayTracks: (List<Song>, Int, String?) -> Unit,
     contentPadding: PaddingValues,
     songSort: SongSort,
     searching: Boolean,
@@ -61,6 +61,7 @@ internal fun YouTubePlaylistScreen(
     val context = LocalContext.current
     var tracks by remember(account, playlist.id) { mutableStateOf<List<YouTubeLibrary.Track>?>(null) }
     var playlistComplete by remember(account, playlist.id) { mutableStateOf(false) }
+    var nextPageToken by remember(account, playlist.id) { mutableStateOf<String?>(null) }
     var error by remember(account, playlist.id) { mutableStateOf<Int?>(null) }
     var attempt by remember(account, playlist.id) { mutableStateOf(0) }
     LaunchedEffect(account, playlist.id, attempt) {
@@ -71,11 +72,19 @@ internal fun YouTubePlaylistScreen(
                 is YouTubeLibrary.Authorization.Consent -> error = R.string.youtube_reconnect
                 is YouTubeLibrary.Authorization.Granted -> {
                     try {
-                        tracks = YouTubeLibrary.tracks(authorization.token, playlist.id, playlist.itemCount) { loaded ->
+                        tracks = YouTubeLibrary.tracks(
+                            authorization.token,
+                            playlist.id,
+                            playlist.itemCount,
+                            loadedTracks = tracks.orEmpty(),
+                            pageToken = nextPageToken,
+                        ) { loaded, nextPage ->
                             withContext(Dispatchers.Main.immediate) {
-                                if (loaded.size >= (tracks?.size ?: 0)) tracks = loaded
+                                if (loaded.isNotEmpty()) tracks = loaded
+                                nextPageToken = nextPage
                             }
                         }
+                        nextPageToken = null
                         playlistComplete = true
                     } catch (failure: YouTubeLibrary.ApiFailure) {
                         if (failure.status == 401) YouTubeLibrary.clearToken(context, authorization.token)
@@ -104,11 +113,8 @@ internal fun YouTubePlaylistScreen(
     val unavailable = stringResource(R.string.youtube_track_unavailable)
     val rows = remember(loaded, unavailable) {
         loaded.orEmpty().mapIndexed { index, track ->
-            val videoId = track.videoId?.takeIf {
-                track.title != null && track.title != "Deleted video" && track.title != "Private video"
-            }
-            Song(
-                videoId = videoId ?: "youtube:entry:" + (track.id ?: index.toString()),
+            track.toPlayableSong() ?: Song(
+                videoId = "youtube:entry:" + (track.id ?: index.toString()),
                 setVideoId = track.id,
                 title = track.title ?: unavailable,
                 artist = track.owner.orEmpty(),
@@ -118,7 +124,19 @@ internal fun YouTubePlaylistScreen(
         }
     }
     val canPlaySong: (Song) -> Boolean = { !it.videoId.startsWith("youtube:entry:") }
-    val notice: (@Composable () -> Unit)? = when {
+    val loadingMore = account != null && loaded != null && !playlistComplete && problem == null
+    val loadedCount = loaded?.size
+    val expectedCount = playlist.itemCount?.takeIf { !playlistComplete && it > 0 && it >= (loadedCount ?: 0) }
+    val countLabel = loadedCount?.let { count ->
+        if (expectedCount != null) {
+            stringResource(R.string.youtube_playlist_loaded_count, count, expectedCount)
+        } else {
+            pluralStringResource(R.plurals.track_count_plural, count, count)
+        }
+    }
+    val continuationToken = nextPageToken
+    val playableCount = rows.count(canPlaySong)
+    val statusNotice: (@Composable () -> Unit)? = when {
         account == null -> { { YouTubeLibraryConnectPrompt(onConnect) } }
         problem != null -> {
             {
@@ -137,7 +155,7 @@ internal fun YouTubePlaylistScreen(
                 }
             }
         }
-        loaded != null && !playlistComplete -> {
+        loadingMore -> {
             {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
@@ -147,6 +165,21 @@ internal fun YouTubePlaylistScreen(
         playlistComplete && loaded.isNullOrEmpty() -> { { MessageState(stringResource(R.string.youtube_empty_playlist)) } }
         else -> null
     }
+    val notice: (@Composable () -> Unit)? = if (statusNotice != null || countLabel != null) {
+        {
+            Column {
+                if (countLabel != null) {
+                    Text(
+                        countLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    )
+                }
+                statusNotice?.invoke()
+            }
+        }
+    } else null
     DetailScreen(
         page = DetailPage(
             browseId = YOUTUBE_PLAYLIST_PREFIX + playlist.id,
@@ -162,7 +195,7 @@ internal fun YouTubePlaylistScreen(
             val queue = songs.filter(canPlaySong)
             val queueIndex = songs.take(index).count(canPlaySong)
             if (!playlistComplete) QueueShuffle.disableForNextQueue()
-            onPlayTracks(queue, queueIndex)
+            onPlayTracks(queue, queueIndex, continuationToken.takeIf { queue.size == playableCount })
         },
         onSongLongPress = {},
         onSongSwipe = {},
@@ -170,14 +203,14 @@ internal fun YouTubePlaylistScreen(
             val queue = songs.filter(canPlaySong)
             if (playlistComplete && queue.isNotEmpty()) {
                 QueueShuffle.enableForNextQueue()
-                onPlayTracks(queue, queue.indices.random())
+                onPlayTracks(queue, queue.indices.random(), null)
             }
         },
         onPlay = { songs ->
             val queue = songs.filter(canPlaySong)
             if (queue.isNotEmpty()) {
                 QueueShuffle.disableForNextQueue()
-                onPlayTracks(queue, 0)
+                onPlayTracks(queue, 0, continuationToken)
             }
         },
         onSectionItemClick = {},
@@ -191,6 +224,7 @@ internal fun YouTubePlaylistScreen(
         readOnly = true,
         canPlaySong = canPlaySong,
         shuffleEnabled = playlistComplete,
+        noTrackMatchesMessage = if (loadingMore) stringResource(R.string.youtube_playlist_still_loading) else null,
     )
 }
 

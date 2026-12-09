@@ -107,6 +107,7 @@ import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.canvas.CanvasRepository
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.YouTubeLibrary
 import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
@@ -3631,11 +3632,50 @@ class PlaybackService : MediaLibraryService() {
     private fun startBoundedContinuationLoading(contextToken: String) {
         boundedContinuationJob?.cancel()
         boundedContinuationJob = scope.launch {
+            val youtubePlaylistId = boundedContextSource?.id
+                ?.takeIf { it.startsWith(YouTubeLibrary.PLAYLIST_PREFIX) }
+                ?.removePrefix(YouTubeLibrary.PLAYLIST_PREFIX)
+            val youtubeAccount = youtubePlaylistId?.let { YouTubeLibrary.connectedAccount(this@PlaybackService) }
+            var youtubeToken: String? = null
             var failures = 0
             while (isActive && boundedContextToken == contextToken) {
                 val request = boundedContextRegistry.claimContinuation(contextToken) ?: return@launch
-                val page = withContext(Dispatchers.IO) {
-                    YtMusicRepository.moreSongs(request.continuationToken).getOrNull()
+                val page = if (youtubePlaylistId == null) {
+                    withContext(Dispatchers.IO) {
+                        YtMusicRepository.moreSongs(request.continuationToken).getOrNull()?.let {
+                            ContinuationPage(it.songs, it.continuation)
+                        }
+                    }
+                } else {
+                    if (youtubeAccount == null || YouTubeLibrary.connectedAccount(this@PlaybackService) != youtubeAccount) {
+                        boundedContextRegistry.fail(request)
+                        return@launch
+                    }
+                    try {
+                        val accessToken = youtubeToken ?: when (
+                            val auth = YouTubeLibrary.authorize(this@PlaybackService, youtubeAccount)
+                        ) {
+                            is YouTubeLibrary.Authorization.Consent -> {
+                                boundedContextRegistry.fail(request)
+                                return@launch
+                            }
+                            is YouTubeLibrary.Authorization.Granted -> auth.token.also { youtubeToken = it }
+                        }
+                        val next = YouTubeLibrary.playbackPage(accessToken, youtubePlaylistId, request.continuationToken)
+                        if (YouTubeLibrary.connectedAccount(this@PlaybackService) != youtubeAccount) {
+                            boundedContextRegistry.fail(request)
+                            return@launch
+                        }
+                        next
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        if (failure is YouTubeLibrary.ApiFailure && failure.status == 401) {
+                            youtubeToken?.let { YouTubeLibrary.clearToken(this@PlaybackService, it) }
+                            youtubeToken = null
+                        }
+                        null
+                    }
                 }
                 if (page == null) {
                     // fail() leaves the token claimable. A single dropped
@@ -3662,7 +3702,7 @@ class PlaybackService : MediaLibraryService() {
                 }
                 val result = boundedContextRegistry.complete(
                     request,
-                    ContinuationPage(songs = songs, continuationToken = page.continuation),
+                    ContinuationPage(songs = songs, continuationToken = page.continuationToken),
                 )
                 if (result.status != ContinuationResultStatus.COMPLETED) return@launch
             }
