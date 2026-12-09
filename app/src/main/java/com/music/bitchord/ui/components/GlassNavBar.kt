@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalDensity
 import com.music.bitchord.ui.player.morph.PlayerSheet
 import com.music.bitchord.ui.player.morph.playerSheetControls
 import com.music.bitchord.ui.player.morph.playerSheetForeground
+import com.music.bitchord.ui.player.morph.playerSheetMiniArtwork
 import com.music.bitchord.ui.player.morph.playerSheetSource
 
 /**
@@ -154,6 +155,8 @@ internal fun GlassNavBar(
     FloatingTabBar(
         selectedTabKey = selectedIndex,
         scrollConnection = scrollConnection,
+        playerSheetMounted = { sheet?.mounted == true },
+        playerSheetProgress = { sheet?.fraction ?: 0f },
         modifier = modifier
             .windowInsetsPadding(floatingBarInsets)
             .padding(horizontal = NAV_BAR_GUTTER)
@@ -294,7 +297,7 @@ private fun GlassNowPlaying(
                 .padding(start = 14.dp, end = 8.dp + 3.dp * progress, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassAccessoryArtwork(song, dock, autoMixArtwork)
+            GlassAccessoryArtwork(song, dock, sheet, autoMixArtwork)
             Column(Modifier.weight(1f).padding(start = 9.dp, end = 4.dp)) {
                 val secondary = contentColor.copy(alpha = 0.68f)
                 ExplicitSongTitle(
@@ -354,7 +357,12 @@ private fun GlassNowPlaying(
 }
 
 @Composable
-private fun GlassAccessoryArtwork(song: Song, dock: PlayerDock?, artwork: (@Composable (String?, Modifier) -> Unit)?) {
+private fun GlassAccessoryArtwork(
+    song: Song,
+    dock: PlayerDock?,
+    sheet: PlayerSheet?,
+    artwork: (@Composable (String?, Modifier) -> Unit)?,
+) {
     val video = song.isVideo && MusicOnlyPlayback.showsPicture(song.videoId)
     val aspect = if (video && !VideoThumbnails.square) 16f / 9f else 1f
     val width by animateDpAsState(ACCESSORY_ART_SIZE * aspect, label = "accessoryArtworkWidth")
@@ -362,6 +370,7 @@ private fun GlassAccessoryArtwork(song: Song, dock: PlayerDock?, artwork: (@Comp
     Box(
         Modifier.size(width, ACCESSORY_ART_SIZE)
             .playerDockArt(dock, ACCESSORY_ART_CORNER)
+            .playerSheetMiniArtwork(sheet.takeUnless { video }, song.videoId, ACCESSORY_ART_CORNER)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {

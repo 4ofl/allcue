@@ -2966,7 +2966,6 @@ private fun BitChordApp(
                 songMenuOrigin = LongPressOrigin.consume()
                 songMenuAnchor = MenuAnchor.consume()
                 songActions = queueSong
-                if (!AppSettings.reduceDynamicBlur.value && !playerLiveCanvas) playerBackdrop.capture()
             },
             // The enriched copy, not player.song â€” otherwise the menu
             // hides the album and artist rows even once their browse
@@ -2977,9 +2976,6 @@ private fun BitChordApp(
                 songMenuOrigin = null
                 songMenuAnchor = MenuAnchor.consume()
                 songActions = song
-                // Taken on the frame the menu opens on, which is long anyway,
-                // rather than on one of its spring's.
-                if (!AppSettings.reduceDynamicBlur.value && !playerLiveCanvas) playerBackdrop.capture()
             },
             // Pushed over whatever page is under the player, so back from it
             // returns there.
@@ -4652,16 +4648,18 @@ private fun BitChordApp(
                             navBarScroll.expand()
                             if (currentListState.canScrollBackward) currentListState.scrollToItem(0)
                         } else {
-                            val initialExpansion = navBarScroll.scrollToTopExpansion ?: if (navBarScroll.isInline) 0f else 1f
-                            navBarScroll.scrollToTopExpansion = initialExpansion
+                            val initialExpansion = navBarScroll.expansionProgress
+                            navBarScroll.scrollingToTop = true
                             navBarScroll.expand()
                             try {
                                 currentListState.scrollToTopEased { progress ->
-                                    navBarScroll.scrollToTopExpansion =
-                                        initialExpansion + (1f - initialExpansion) * progress
+                                    if (!playerSheet.mounted) {
+                                        navBarScroll.expansionProgress =
+                                            initialExpansion + (1f - initialExpansion) * progress
+                                    }
                                 }
                             } finally {
-                                navBarScroll.scrollToTopExpansion = null
+                                navBarScroll.scrollingToTop = false
                             }
                         }
                     }
@@ -5167,10 +5165,30 @@ private fun BitChordApp(
         }
         if (playerSong != null && playerSheet.mounted) {
             val playerMenuHaze = remember { HazeState() }
+            DisposableEffect(playerBackdrop) {
+                onDispose { playerBackdrop.release() }
+            }
             val playerMenuUp = playerRaised && songActions != null && songMenuOrigin == null && menuFromPlayer
-            LaunchedEffect(playerMenuUp, reduceDynamicBlur) {
-                if (!playerMenuUp || reduceDynamicBlur) {
+            val heldPlayerMenuUp = playerRaised && songActions != null && songMenuOrigin != null && menuFromPlayer
+            // Keep only the source used by the menu that is opening or closing.
+            // A long-press menu uses Haze; the anchored menu uses its own backdrop.
+            val activeMenuSource = when {
+                reduceDynamicBlur -> null
+                heldPlayerMenuUp -> PlayerMenuSource.Haze
+                playerMenuUp && isGlassSupported() && playerLiveCanvas -> PlayerMenuSource.Live
+                playerMenuUp && isGlassSupported() -> PlayerMenuSource.Still
+                else -> null
+            }
+            var retainedMenuSource by remember { mutableStateOf<PlayerMenuSource?>(null) }
+            val playerMenuSource = if (reduceDynamicBlur) null else activeMenuSource ?: retainedMenuSource
+            LaunchedEffect(activeMenuSource, reduceDynamicBlur) {
+                if (activeMenuSource != null) {
+                    retainedMenuSource = activeMenuSource
+                    if (activeMenuSource == PlayerMenuSource.Still) playerBackdrop.capture()
+                    else playerBackdrop.release()
+                } else {
                     delay(SNAPSHOT_RELEASE_DELAY_MS)
+                    retainedMenuSource = null
                     playerBackdrop.release()
                 }
             }
@@ -5187,7 +5205,9 @@ private fun BitChordApp(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .then(if (menuDepthProgress > 0.001f) Modifier.background(Color.Black) else Modifier),
+                        .drawBehind {
+                            if (menuDepthProgress > 0.001f) drawRect(Color.Black)
+                        },
                 ) {
                     Box(
                         Modifier
@@ -5200,13 +5220,11 @@ private fun BitChordApp(
                             }
                             .then(
                                 when {
-                                    reduceDynamicBlur -> Modifier
-                                    playerLiveCanvas -> Modifier.layerBackdrop(livePlayerBackdrop)
-                                    else -> Modifier.snapshotBackdropSource(playerBackdrop)
+                                    playerMenuSource == PlayerMenuSource.Live -> Modifier.layerBackdrop(livePlayerBackdrop)
+                                    playerMenuSource == PlayerMenuSource.Still -> Modifier.snapshotBackdropSource(playerBackdrop)
+                                    playerMenuSource == PlayerMenuSource.Haze -> Modifier.hazeSource(playerMenuHaze)
+                                    else -> Modifier
                                 },
-                            )
-                            .then(
-                                if (reduceDynamicBlur) Modifier else Modifier.hazeSource(playerMenuHaze),
                             ),
                     ) {
                         nowPlaying(playerSong)
@@ -5217,7 +5235,7 @@ private fun BitChordApp(
                         item = songActions?.takeIf { songMenuOrigin == null && menuFromPlayer },
                         anchor = songMenuAnchor,
                         onDismiss = { songActions = null },
-                        backdrop = if (playerLiveCanvas) livePlayerBackdrop else playerBackdrop,
+                        backdrop = if (playerMenuSource == PlayerMenuSource.Live) livePlayerBackdrop else playerBackdrop,
                     ) { song ->
                         songMenuBody(song)
                     }
@@ -6786,6 +6804,7 @@ private fun Isolated(content: @Composable () -> Unit) = content()
 
 /** Longer than the â‹¯ menu's exit, so its panel keeps its frost on the way out. */
 private const val SNAPSHOT_RELEASE_DELAY_MS = 400L
+private enum class PlayerMenuSource { Still, Live, Haze }
 
 /**
  * The player sheet's shape: square, as [RectangleShape] was, but reaching a

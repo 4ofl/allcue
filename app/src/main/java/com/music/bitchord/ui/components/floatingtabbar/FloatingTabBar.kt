@@ -13,6 +13,8 @@ package com.music.bitchord.ui.components.floatingtabbar
 
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.draw.clipToBounds
@@ -20,7 +22,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Indication
 import androidx.compose.foundation.LocalIndication
@@ -45,6 +46,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +82,7 @@ import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.player.morph.playerDockHandoff
 import kotlin.math.roundToInt
 
 /**
@@ -99,6 +102,8 @@ fun FloatingTabBar(
     compactLift: Dp,
     expandedHeight: Dp,
     contentKey: Any?,
+    playerSheetMounted: () -> Boolean = { false },
+    playerSheetProgress: () -> Float = { 0f },
     content: FloatingTabBarScope.() -> Unit,
 ) {
     val scope = remember(contentKey) { FloatingTabBarScopeImpl().apply { content() } }
@@ -106,26 +111,43 @@ fun FloatingTabBar(
     val compactTab = scope.getInlineTab(selectedTabKey) ?: return
     val tabs = remember(scope, searchTab) { scope.tabs.toList() + searchTab }
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val animatedExpansion = animateFloatAsState(
-        targetValue = if (scrollConnection.isInline) 0f else 1f,
-        animationSpec = if (reduceAnimation) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 265f),
-        label = "bottomBarExpansion",
-    )
-    val expansion = { scrollConnection.scrollToTopExpansion ?: animatedExpansion.value }
+    val mounted by rememberUpdatedState(playerSheetMounted)
+    val dockLocked by remember { derivedStateOf { mounted() } }
+    val scrollingToTop = scrollConnection.scrollingToTop
+    val targetExpansion = if (scrollConnection.isInline) 0f else 1f
+    LaunchedEffect(scrollConnection, dockLocked, scrollingToTop, targetExpansion, reduceAnimation) {
+        if (!dockLocked && !scrollingToTop) {
+            animate(
+                initialValue = scrollConnection.expansionProgress,
+                targetValue = targetExpansion,
+                animationSpec = if (reduceAnimation) snap()
+                    else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 265f),
+            ) { value, _ ->
+                if (!mounted() && !scrollConnection.scrollingToTop) {
+                    scrollConnection.expansionProgress = value.coerceIn(0f, 1f)
+                }
+            }
+        }
+    }
+    val expansion = { scrollConnection.expansionProgress }
+    val dockTransition = Modifier.graphicsLayer {
+        val blend = playerDockHandoff(playerSheetProgress())
+        translationY = 10.dp.toPx() * blend
+        alpha = 1f - blend
+    }
     val shape = RoundedCornerShape(100)
     val tabGlass = rememberLayerBackdrop()
-    val glassModifier = glassSurface()
-    val showExpanded by remember { derivedStateOf { bottomBarTabOpacity(expansion()) > 0f } }
-    val showCompact by remember { derivedStateOf { bottomBarTabOpacity(expansion()) < 1f } }
-    val expanded by remember { derivedStateOf { expansion() >= 1f } }
-    val compact by remember { derivedStateOf { expansion() <= 0f } }
+    val showExpanded by remember(scrollConnection) { derivedStateOf { bottomBarTabOpacity(expansion()) > 0f } }
+    val showCompact by remember(scrollConnection) { derivedStateOf { bottomBarTabOpacity(expansion()) < 1f } }
+    val expanded by remember(scrollConnection) { derivedStateOf { expansion() >= 1f } }
+    val compact by remember(scrollConnection) { derivedStateOf { expansion() <= 0f } }
 
     Layout(
         modifier = modifier.fillMaxWidth(),
         content = {
-            Box {
-                CompositionLocalProvider(LocalGlassExport provides tabGlass) {
-                    Box(Modifier.matchParentSize().clip(shape).then(glassModifier))
+            Box(dockTransition) {
+                CompositionLocalProvider(LocalGlassExport provides tabGlass.takeIf { showExpanded }) {
+                    Box(Modifier.matchParentSize().clip(shape).then(glassSurface()))
                 }
                 Box(
                     Modifier.matchParentSize().then(if (expanded || compact) Modifier else Modifier.clipToBounds()),
@@ -168,7 +190,7 @@ fun FloatingTabBar(
                     )
                 }
             }
-            Box {
+            Box(dockTransition) {
                 if (showCompact) {
                     Box(
                         Modifier.fillMaxSize().graphicsLayer {
@@ -227,7 +249,9 @@ class FloatingTabBarScrollConnection(
 ) : NestedScrollConnection {
     var isInline by mutableStateOf(initialIsInline)
         private set
-    internal var scrollToTopExpansion by mutableStateOf<Float?>(null)
+    internal var scrollingToTop by mutableStateOf(false)
+    // Scroll-to-top and the regular spring both write the same value the dock lays out from.
+    internal var expansionProgress by mutableFloatStateOf(if (initialIsInline) 0f else 1f)
 
     private var accumulatedScroll = 0f
 
@@ -242,7 +266,7 @@ class FloatingTabBarScrollConnection(
     }
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (scrollToTopExpansion != null) return Offset.Zero
+        if (scrollingToTop) return Offset.Zero
         // If behavior is Never, don't change state
         if (inlineBehavior == FloatingTabBarInlineBehavior.Never) {
             return Offset.Zero
@@ -467,7 +491,7 @@ private fun ExpandedTabs(
                 modifier = Modifier
                     .fillMaxSize()
                     .onSizeChanged { rowSize = it }
-                    .layerBackdrop(tabRow)
+                    .then(if (glassPill && showPill) Modifier.layerBackdrop(tabRow) else Modifier)
                     .pointerInput(Unit) {
                         var totalDrag = 0f
                         var dragStartIndex = currentSelectedTabIndex
