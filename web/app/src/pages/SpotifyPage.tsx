@@ -1,4 +1,5 @@
 import { PageHeader } from '@/components/PageHeader';
+import { config } from '@/config';
 import { SquareLockup } from '@/components/music/Lockups';
 import { EmptyState, LoadError, NeedsExtension, stateStyles } from '@/components/music/States';
 import type { MusicItem } from '@/data/music/types';
@@ -20,20 +21,26 @@ export default function SpotifyPage() {
   const connect = useSetSpotifyConnected();
   const retry = useRefreshSpotifyAuth();
 
+  if (config.desktop) return (
+    <>
+      <PageHeader title="Spotify" />
+      <EmptyState title="Account linking is unavailable in this desktop preview." />
+    </>
+  );
   if (extension.state === 'missing') return <NeedsExtension what="your Spotify playlists" />;
   if (auth.state === 'checking') return <PlainSkeleton />;
   if (auth.state === 'unavailable') {
     return (
       <>
         <PageHeader title="Spotify" />
-        <EmptyState title="Update the extension" detail="This version of the BitChord extension doesn’t include Spotify yet." />
+        <EmptyState title="Update the extension" detail="This version of the AllCue extension doesn’t include Spotify yet." />
       </>
     );
   }
   const state = auth.auth;
   if (!state.signedIn) {
     const [title, detail, action] = !state.browserSignedIn
-      ? ['Sign in to Spotify', 'BitChord uses the Spotify account this browser is signed in to, through the extension.', 'Sign In']
+      ? ['Sign in to Spotify', 'AllCue uses the Spotify account this browser is signed in to, through the extension.', 'Sign In']
       : !state.connected
         ? ['Spotify is disconnected', 'You’re signed in to Spotify in this browser. Connect to see your playlists here.', 'Connect']
         : ['Couldn’t read your Spotify account', state.problem ?? 'Spotify didn’t answer.', 'Try Again'];

@@ -41,21 +41,37 @@
   --animate-fade: fade 0.15s ease-out;
   --animate-zoom: zoom 0.2s ease-out;
   --animate-fade-in: fade-in 0.4s ease;
+  --animate-column-in: column-in 0.56s var(--spring-soft) 0.06s backwards;
   --animate-enter: enter 0.3s var(--ease-out-panel);
   --animate-morph: morph 0.32s var(--ease-out-panel);
   --animate-spin: spin 1s linear infinite;
   --animate-shimmer: shimmer 1.6s ease-in-out infinite;
   --animate-matching: matching 1.4s ease-in-out infinite alternate;
+  --animate-pill-wave: pill-wave 0.96s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  --animate-skip-in: skip-in 0.52s var(--spring-soft) both;
+  --animate-skip-mid: skip-mid 0.52s var(--spring-soft) both;
+  --animate-skip-out: skip-out 0.42s ease-out both;
+  --animate-repeat-spin: repeat-spin 0.58s var(--spring-hero) both;
+  --animate-repeat-badge: repeat-badge 0.5s var(--spring-hero) 0.15s both;
+  --animate-shuffle-draw: shuffle-draw 0.48s var(--ease-out-panel) both;
+  --animate-shuffle-head: shuffle-head 0.42s var(--spring-hero) both;
+  /* The player's quality badge (the phone's ShimmerText, upgrading wave and pulse). */
+  --animate-badge-shine: badge-shine 3s linear infinite;
+  --animate-badge-pulse: badge-pulse 0.9s ease-in-out infinite alternate;
+  --animate-lossless-wave: lossless-wave 1.6s cubic-bezier(0.4, 0, 0.25, 1) infinite;
+  --animate-lossless-resolve: lossless-resolve 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-lossless-seal: lossless-seal 0.18s ease-out 0.44s both;
+  --animate-lossless-bloom: lossless-bloom 0.42s var(--spring-hero) 0.36s both;
 
   @keyframes menu-in {
     from {
       opacity: 0;
-      transform: scale(0.97);
+      transform: translate3d(0, 0, 0) scale(0.97);
     }
   }
   @keyframes slide-in {
     from {
-      transform: translateX(100%);
+      transform: translate3d(100%, 0, 0);
     }
   }
   @keyframes fade {
@@ -65,7 +81,7 @@
   }
   @keyframes zoom {
     from {
-      transform: scale(0.97);
+      transform: translate3d(0, 0, 0) scale(0.97);
     }
   }
   @keyframes fade-in {
@@ -73,10 +89,16 @@
       opacity: 0;
     }
   }
+  @keyframes column-in {
+    from {
+      opacity: 0;
+      transform: translate3d(28px, 0, 0) scale(0.98);
+    }
+  }
   @keyframes enter {
     from {
       opacity: 0;
-      transform: scale(1.02);
+      transform: translate3d(0, 0, 0) scale(1.02);
     }
   }
   /* One label melting into the next, as the quality switcher's text changes. */
@@ -84,7 +106,7 @@
     from {
       opacity: 0;
       filter: blur(5px);
-      transform: scale(0.74);
+      transform: translate3d(0, 0, 0) scale(0.74);
     }
   }
   @keyframes spin {
@@ -94,12 +116,148 @@
   }
   @keyframes shimmer {
     to {
-      transform: translateX(100%);
+      transform: translate3d(100%, 0, 0);
     }
   }
   @keyframes matching {
     to {
       opacity: 0.7;
+    }
+  }
+  @keyframes pill-wave {
+    0%,
+    100% {
+      opacity: 0.42;
+      transform: scaleY(0.38);
+    }
+    50% {
+      opacity: 1;
+      transform: scaleY(1);
+    }
+  }
+  @keyframes pill-catch {
+    0% {
+      transform: translate3d(0, 2.5px, 0) scale(0.982);
+    }
+    40% {
+      transform: translate3d(0, -0.8px, 0) scale(1.007);
+    }
+    74% {
+      transform: translate3d(0, 0.2px, 0) scale(0.999);
+    }
+    100% {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+  @keyframes skip-in {
+    from {
+      opacity: 0;
+      transform: translate3d(-6px, 0, 0) scale(0.2);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+  @keyframes skip-mid {
+    from {
+      transform: translate3d(0, 0, 0);
+    }
+    to {
+      transform: translate3d(11.795px, 0, 0);
+    }
+  }
+  @keyframes skip-out {
+    from {
+      opacity: 1;
+      transform: translate3d(11.795px, 0, 0) scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: translate3d(18px, 0, 0) scale(0.2);
+    }
+  }
+  @keyframes repeat-spin {
+    from {
+      transform: rotate(-180deg);
+    }
+    to {
+      transform: rotate(0deg);
+    }
+  }
+  @keyframes repeat-badge {
+    from {
+      opacity: 0;
+      transform: scale(0.2);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes shuffle-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  @keyframes shuffle-head {
+    from {
+      opacity: 0;
+      transform: translate3d(-3px, 0, 0) scale(0.45);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+  /* A highlight band crossing the word, left to right, then a rest. */
+  @keyframes badge-shine {
+    from {
+      background-position: 150% 0;
+    }
+    to {
+      background-position: -50% 0;
+    }
+  }
+  @keyframes badge-pulse {
+    to {
+      opacity: 0.35;
+    }
+  }
+  @keyframes lossless-wave {
+    0% {
+      stroke-dashoffset: 0.96;
+    }
+    100% {
+      stroke-dashoffset: -1.04;
+    }
+  }
+  @keyframes lossless-resolve {
+    from {
+      stroke-dashoffset: 0.52;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  @keyframes lossless-seal {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes lossless-bloom {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    45% {
+      transform: scale(1.09);
     }
   }
 }
@@ -218,33 +376,55 @@
   backdrop-filter: var(--glassMaterialBackdropFilter);
 }
 
-/* The player pill's glass: blurred fill and drop shadow (::before), 0.5px inner stroke (::after). */
+/* The player pill and floating sidebar glass with 0.5px inner stroke. */
 @utility glass-pill {
-  isolation: isolate;
+  background-color: var(--glassMaterialBackground);
+  backdrop-filter: saturate(2.2) blur(16px);
+  box-shadow: 0 10px 40px var(--glassMaterialShadowColor);
 
-  &::before,
   &::after {
     content: '';
     position: absolute;
     inset: 0;
     border-radius: inherit;
     pointer-events: none;
-  }
-
-  &::before {
-    z-index: -1;
-    background-color: var(--glassMaterialBackground);
-    backdrop-filter: saturate(2.2) blur(16px);
-    box-shadow: 0 10px 40px var(--glassMaterialShadowColor);
-  }
-
-  &::after {
     box-shadow:
       inset 0.5px 0.5px 0 var(--glassMaterialInnerStroke),
       inset 0.5px -0.5px 0 var(--glassMaterialInnerStroke),
       inset -0.5px 0.5px 0 var(--glassMaterialInnerStroke),
       inset -0.5px -0.5px 0 var(--glassMaterialInnerStroke);
     opacity: var(--glassMaterialInnerStrokeAlpha);
+  }
+}
+
+/* Floating liquid-glass controls: almost fully clear, with a thin specular
+   rim and a soft lens blur so the artwork tint behind it shows through. */
+@utility liquid-glass {
+  background-color: var(--liquidGlassTint);
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, #fff 7%, transparent),
+    color-mix(in srgb, #fff 1%, transparent) 45%,
+    transparent
+  );
+  backdrop-filter: blur(4px) saturate(170%) brightness(1.04);
+  box-shadow:
+    inset 0 0.5px 0 color-mix(in srgb, #fff 45%, transparent),
+    inset 0 -0.5px 0 color-mix(in srgb, #000 5%, transparent),
+    0 4px 14px color-mix(in srgb, var(--glassMaterialShadowColor) 55%, transparent);
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(
+      120% 70% at 50% -20%,
+      color-mix(in srgb, #fff 14%, transparent),
+      transparent 60%
+    );
+    opacity: 0.45;
   }
 }
 
@@ -308,6 +488,11 @@
   *::before,
   *::after {
     box-sizing: border-box;
+    scrollbar-width: none;
+  }
+
+  *::-webkit-scrollbar {
+    display: none;
   }
 
   html,
@@ -391,6 +576,78 @@
     outline: none;
   }
 
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0.28s;
+    animation-timing-function: ease;
+  }
+
+  /* Full-screen player enter and exit transitions. */
+  [data-fs-phase='entering'] [data-fs-controls],
+  [data-fs-phase='entering'] [data-fs-column],
+  [data-fs-phase='entering'] [data-fs-corner] {
+    opacity: 0;
+    transition: none !important;
+  }
+  [data-fs-phase='entering'] [data-fs-controls] {
+    transform: translate3d(0, 42px, 0) scale(0.93);
+  }
+  [data-fs-phase='entering'] [data-fs-column] {
+    transform: translate3d(0, 56px, 0) scale(0.96);
+  }
+  [data-fs-phase='entering'] [data-fs-corner] {
+    transform: scale(0.84);
+  }
+
+  [data-fs-phase='open'] [data-fs-controls] {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    transition:
+      transform 0.62s var(--spring-soft) 0.04s,
+      opacity 0.28s ease-out 0.06s;
+  }
+  [data-fs-phase='open'] [data-fs-column] {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    transition:
+      transform 0.64s var(--spring-soft) 0.07s,
+      opacity 0.32s ease-out 0.09s;
+  }
+  [data-fs-phase='open'] [data-fs-corner] {
+    transform: scale(1);
+    transition:
+      transform 0.54s var(--spring-soft) 0.08s,
+      opacity 0.24s ease-out 0.1s,
+      background-color 0.1s ease-in,
+      color 0.1s ease-in;
+  }
+
+  [data-fs-phase='closing'] [data-fs-controls] {
+    opacity: 0;
+    transform: translate3d(0, 36px, 0) scale(0.93);
+    transition:
+      transform 0.24s ease-in,
+      opacity 0.18s ease-in;
+  }
+  [data-fs-phase='closing'] [data-fs-column] {
+    opacity: 0;
+    transform: translate3d(0, 32px, 0) scale(0.96);
+    transition:
+      transform 0.2s ease-in,
+      opacity 0.15s ease-in;
+  }
+  [data-fs-phase='closing'] [data-fs-corner] {
+    opacity: 0 !important;
+    transform: scale(0.84);
+    transition:
+      transform 0.18s ease-in,
+      opacity 0.14s ease-in;
+  }
+
+  [data-pill-catching] {
+    animation: pill-catch 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -401,4 +658,124 @@
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+/* AllCue's optional glass shares one material across the desktop chrome. */
+.allcue-surface {
+  background: #f5f2ef;
+  box-shadow: inset 0 0 0 1px rgb(52 29 20 / 10%), 0 8px 26px rgb(0 0 0 / 12%);
+}
+[data-theme='dark'] .allcue-surface {
+  background: #202023;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 8px 26px rgb(0 0 0 / 22%);
+}
+.allcue-surface[data-glass='true'] {
+  background:
+    linear-gradient(156deg, rgb(255 255 255 / 28%), transparent 37%, rgb(192 78 54 / 9%)),
+    rgb(245 242 239 / 52%);
+  backdrop-filter: blur(13px) saturate(165%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 75%), inset 0 0 0 1px rgb(255 255 255 / 35%), 0 8px 26px rgb(0 0 0 / 15%);
+}
+[data-theme='dark'] .allcue-surface[data-glass='true'] {
+  background:
+    linear-gradient(156deg, rgb(255 255 255 / 15%), transparent 40%, rgb(192 78 54 / 12%)),
+    rgb(23 22 26 / 49%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 33%), inset 0 0 0 1px rgb(255 255 255 / 13%), 0 8px 26px rgb(0 0 0 / 35%);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .allcue-surface[data-glass='true'] { backdrop-filter: none; background: #f5f2ef; }
+  [data-theme='dark'] .allcue-surface[data-glass='true'] { background: #202023; }
+}
+
+.allcue-surface[data-glass='true'] {
+  backdrop-filter: blur(18px) saturate(185%) contrast(1.08);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 55%), inset 0 -1px 1px rgb(0 0 0 / 16%), 0 12px 32px rgb(0 0 0 / 20%);
+}
+[data-theme='dark'] .allcue-surface[data-glass='true'] {
+  background:
+    radial-gradient(ellipse at 8% 0%, rgb(255 250 241 / 20%), transparent 58%),
+    radial-gradient(ellipse at 100% 100%, rgb(188 63 36 / 12%), transparent 56%),
+    rgb(18 18 22 / 40%);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 42%), inset 0 0 0 1px rgb(255 255 255 / 16%), 0 12px 32px rgb(0 0 0 / 42%);
+}
+.allcue-surface[data-glass='true'] .allcue-nav-row[aria-current='page'] {
+  background: linear-gradient(150deg, rgb(255 255 255 / 13%), rgb(255 255 255 / 5%));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 17%);
+}
+/* The fitted cover and its blurred extension share the player's moving surface. */
+.full-bleed-art {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  --cover-span: min(62vw, 100dvh);
+  opacity: 0;
+  transition: opacity 280ms var(--ease-panel, ease-out);
+}
+.full-bleed-art[data-active] { opacity: 1; }
+.full-bleed-art-blur {
+  position: absolute;
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  object-fit: cover;
+  filter: blur(84px) saturate(0.83) brightness(0.82);
+}
+.full-bleed-art-cover,
+.full-bleed-art-feather {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--cover-span);
+}
+.full-bleed-art-cover {
+  mask-image: linear-gradient(to right, #000 48%, rgb(0 0 0 / 94%) 58%, rgb(0 0 0 / 52%) 76%, transparent 96%);
+}
+.full-bleed-art-feather {
+  mask-image: linear-gradient(to right, transparent 36%, #000 64%, rgb(0 0 0 / 65%) 84%, transparent);
+}
+.full-bleed-art-cover img,
+.full-bleed-art-feather img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
+.full-bleed-art-feather img { filter: blur(22px) saturate(0.9); }
+.full-bleed-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to right, transparent 43%, rgb(0 0 0 / 59%)),
+    linear-gradient(to bottom, rgb(0 0 0 / 26%), transparent 22%, transparent 55%, rgb(0 0 0 / 86%));
+}
+[data-full-bleed] [aria-label="Player"] { align-self: end; position: relative; }
+@media (max-width: 767px) {
+  .full-bleed-art-cover,
+  .full-bleed-art-feather {
+    inset: 0 0 auto;
+    width: 100%;
+    height: min(100vw, 72dvh);
+  }
+  .full-bleed-art-cover {
+    mask-image: linear-gradient(to bottom, #000 48%, rgb(0 0 0 / 94%) 58%, rgb(0 0 0 / 52%) 76%, transparent 96%);
+  }
+  .full-bleed-art-feather {
+    mask-image: linear-gradient(to bottom, transparent 36%, #000 64%, rgb(0 0 0 / 65%) 84%, transparent);
+  }
+  .full-bleed-art-cover img, .full-bleed-art-feather img { object-position: center top; }
+  .full-bleed-art::after {
+    background: linear-gradient(to bottom, rgb(0 0 0 / 27%), transparent 19%, transparent 47%, rgb(0 0 0 / 90%));
+  }
+}
+.full-bleed-art-detail { opacity: 0; transition: opacity 260ms ease-out; }
+.full-bleed-art-detail[data-ready] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .full-bleed-art, .full-bleed-art-detail { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .allcue-surface[data-glass='true'] { backdrop-filter: none; background: #f5f2ef; }
+  [data-theme='dark'] .allcue-surface[data-glass='true'] { background: #202023; }
 }

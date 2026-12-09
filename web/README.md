@@ -1,10 +1,11 @@
-# Web player and extension
+# AllCue web player and desktop
 
-This is the BitChord web implementation inherited by AllCue. The Android release workflow does not publish it. Existing extension filenames, environment variables and upstream defaults still use BitChord names. Configure your own deployment before packaging it. The [original web plan](../docs/web-app-build-prompt.md) is retained for reference.
+This is the BitChord web implementation inherited by AllCue. The shared web player also runs in the [AllCue Windows prototype](desktop/README.md). The Android release workflow does not publish the web or desktop builds. Existing extension filenames, environment variables and upstream defaults still use BitChord names. Configure your own deployment before packaging it. The [original web plan](../docs/web-app-build-prompt.md) is retained for reference.
 
 | Package | What it is |
 |---|---|
 | `app/` | The site: Vite, React 19, TypeScript, React Router, TanStack Query, Zustand, Tailwind CSS v4 |
+| `desktop/` | Electron wrapper and local Windows packaging |
 | `extension/` | Manifest V3 extension for Chromium and Firefox, built with WXT |
 | `shared/` | The page ↔ extension bridge contract and client, used by both |
 | `docs/` | `apple-music-dom.md` (the design measurements), `kira-notes.md` (how the reference YouTube web client plays), `youtube-playback.md`, `youtube-signin.md`, `queue-and-player.md`, `lyrics.md`, `spotify-and-discord.md` |

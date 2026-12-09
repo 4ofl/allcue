@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Navigate, useParams } from 'react-router';
+import { config } from '@/config';
 import { PageHeader } from '@/components/PageHeader';
 import { CircleLockup, SquareLockup, VideoLockup } from '@/components/music/Lockups';
 import { EmptyState, LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
@@ -46,8 +47,10 @@ export default function LibraryPage() {
       <>
         <PageHeader title={title} />
         <EmptyState
-          title="Sign in to see your library"
-          detail="BitChord uses the YouTube Music account this browser is signed in to. Sign in on music.youtube.com, then come back."
+          title={config.desktop ? 'Connected library unavailable' : 'Sign in to see your library'}
+          detail={config.desktop
+            ? 'Account linking is unavailable in this desktop preview.'
+            : 'AllCue uses the YouTube Music account this browser is signed in to. Sign in on music.youtube.com, then come back.'}
         />
       </>
     );
