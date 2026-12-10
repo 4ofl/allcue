@@ -2,7 +2,12 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.auth.clearSpotifyWebSession
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.spotify_logo
@@ -19,6 +24,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.Text
@@ -32,7 +38,9 @@ import androidx.compose.runtime.setValue
 import com.music.bitchord.data.scrobbling.LastFmBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import android.net.Uri
@@ -78,13 +86,16 @@ fun AccountAndScrobblingScreen(
     var youtubeDisconnecting by remember { mutableStateOf(false) }
     var youtubeDisconnectFailed by remember { mutableStateOf(false) }
     val youtubeChannels by produceState<List<YouTubeLibrary.Channel>>(emptyList(), context, youtubeAccount) {
-        value = emptyList()
+        value = youtubeAccount?.let { YouTubeLibrary.connectedChannel(context, it) }?.let(::listOf).orEmpty()
         if (youtubeAccount == null) return@produceState
         try {
             val auth = YouTubeLibrary.authorize(context, youtubeAccount)
             if (auth is YouTubeLibrary.Authorization.Granted) {
-                value = YouTubeLibrary.channels(auth.token)
-                value.firstOrNull()?.let { YouTubeLibrary.rememberChannel(context, youtubeAccount, it) }
+                val channels = YouTubeLibrary.channels(auth.token)
+                if (channels.isNotEmpty()) {
+                    value = channels
+                    YouTubeLibrary.rememberChannel(context, youtubeAccount, channels.first())
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -140,38 +151,30 @@ fun AccountAndScrobblingScreen(
     ) {
         SettingsPageTitle(stringResource(R.string.account_integrations))
 
-        SettingsGroup(topSpacing = 0.dp) {
+        SettingsGroup(
+            header = stringResource(R.string.search_source_youtube),
+            footer = if (signedIn) stringResource(R.string.account_profiles_help) else null,
+            topSpacing = 0.dp,
+        ) {
             if (youtubeAccount == null) {
-                SettingsRow(
-                    icon = SfIcons.AccountPlaceholder,
-                    title = stringResource(R.string.youtube_connect),
-                    subtitle = stringResource(R.string.youtube_readonly_description),
+                YouTubeConnectionProfile(
+                    title = stringResource(R.string.not_connected),
+                    subtitle = stringResource(R.string.youtube_connect),
                     onClick = onConnectYouTube,
                 )
             } else {
                 if (youtubeChannels.isEmpty()) {
-                    SettingsRow(
-                        icon = SfIcons.AccountPlaceholder,
+                    YouTubeConnectionProfile(
                         title = stringResource(R.string.connected),
                         subtitle = youtubeAccount,
                     )
                 }
                 youtubeChannels.forEachIndexed { index, channel ->
                     if (index > 0) RowDivider()
-                    SettingsRow(
-                        icon = SfIcons.AccountPlaceholder,
-                        iconContent = channel.thumbnailUrl?.let { image ->
-                            {
-                                AsyncImage(
-                                    model = image,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(32.dp).clip(CircleShape),
-                                )
-                            }
-                        },
+                    YouTubeConnectionProfile(
                         title = channel.title,
                         subtitle = stringResource(R.string.youtube_open_channel),
+                        thumbnailUrl = channel.thumbnailUrl,
                         onClick = {
                             val url = Uri.Builder().scheme("https").authority("www.youtube.com")
                                 .appendPath("channel").appendPath(channel.id).build()
@@ -211,18 +214,15 @@ fun AccountAndScrobblingScreen(
                     },
                 )
             }
-        }
-
-        SettingsGroup(
-            header = stringResource(R.string.youtube_music_account),
-            footer = if (signedIn) stringResource(R.string.account_profiles_help) else null,
-        ) {
-            AccountCard(
-                signedIn = signedIn,
-                account = account,
-                onSignIn = onSignIn,
-                onClick = onSwitchChannel,
-                grouped = true,
+            FullWidthDivider()
+            SettingsRow(
+                icon = SfIcons.AccountPlaceholder,
+                title = stringResource(
+                    if (signedIn) R.string.youtube_music_account else R.string.sign_in_youtube_music,
+                ),
+                subtitle = if (signedIn) account?.name ?: stringResource(R.string.signed_in)
+                else stringResource(R.string.youtube_music_optional_premium),
+                onClick = if (signedIn) onSwitchChannel else onSignIn,
             )
             if (signedIn) {
                 FullWidthDivider()
@@ -479,4 +479,62 @@ fun AccountAndScrobblingScreen(
 @Composable
 private fun FullWidthDivider() {
     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+}
+
+@Composable
+private fun YouTubeConnectionProfile(
+    title: String,
+    subtitle: String? = null,
+    thumbnailUrl: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.size(52.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.outline),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (thumbnailUrl.isNullOrBlank()) {
+                Icon(
+                    SfIcons.Person,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                AsyncImage(
+                    model = thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (onClick != null) Chevron()
+    }
 }
