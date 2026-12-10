@@ -824,7 +824,16 @@ object AppSettings {
      * Only the mirror is here — the persisted copy is encrypted, because unlike
      * a scrobbler key this one is the account itself.
      */
+    const val DISCORD_MODE_OFFICIAL = "official"
+    const val DISCORD_MODE_EXPERIMENTAL = "experimental"
+    const val DISCORD_STATUS_AUTO = "auto"
+
+    val discordPresenceMode = MutableStateFlow(DISCORD_MODE_OFFICIAL)
+    val discordExperimentalAccepted = MutableStateFlow(false)
+
     val discordToken = MutableStateFlow("")
+    private val _discordTokenRejected = MutableStateFlow(false)
+    val discordTokenRejected = _discordTokenRejected.asStateFlow()
 
     /**
      * Who the token belongs to, cached at login. Kept so the settings screen
@@ -846,7 +855,7 @@ object AppSettings {
     /** Reveals the presence-shape controls: status, activity type/name, buttons. */
     val discordAdvancedMode = MutableStateFlow(false)
 
-    val discordStatus = MutableStateFlow("online")
+    val discordStatus = MutableStateFlow(DISCORD_STATUS_AUTO)
     val discordActivityType = MutableStateFlow("listening")
 
     /** Overrides the "Listening to ___" line; empty means the app's own name. */
@@ -1182,7 +1191,7 @@ object AppSettings {
         lastfmUsername.value = prefs.getString(KEY_LASTFM_USERNAME, "").orEmpty()
         lastfmSessionKey.value = secret(KEY_LASTFM_SESSION_KEY)
         lastfmApiKey.value = secret(KEY_LASTFM_API_KEY).ifBlank { BuildConfig.LASTFM_API_KEY }
-        lastfmSecret.value = secret(KEY_LASTFM_SECRET)
+        lastfmSecret.value = secret(KEY_LASTFM_SECRET).ifBlank { BuildConfig.LASTFM_SECRET }
         lastfmEndpoint.value = prefs.getString(KEY_LASTFM_ENDPOINT, "").orEmpty()
         lastfmScrobbleEnabled.value = prefs.getBoolean(KEY_LASTFM_SCROBBLE_ENABLED, false)
         lastfmNowPlaying.value = prefs.getBoolean(KEY_LASTFM_NOW_PLAYING, false) && lastfmScrobbleEnabled.value
@@ -1226,6 +1235,10 @@ object AppSettings {
             webdavPassword.value,
         )
         pinnedPlaylists.value = readPinnedPlaylists()
+        discordPresenceMode.value = prefs.getString(KEY_DISCORD_PRESENCE_MODE, DISCORD_MODE_OFFICIAL)
+            ?.takeIf { it == DISCORD_MODE_OFFICIAL || it == DISCORD_MODE_EXPERIMENTAL }
+            ?: DISCORD_MODE_OFFICIAL
+        discordExperimentalAccepted.value = prefs.getBoolean(KEY_DISCORD_EXPERIMENTAL_ACCEPTED, false)
         discordToken.value = authStore.discordToken.orEmpty()
         discordUsername.value = prefs.getString(KEY_DISCORD_USERNAME, "").orEmpty()
         discordName.value = prefs.getString(KEY_DISCORD_NAME, "").orEmpty()
@@ -1234,7 +1247,8 @@ object AppSettings {
         discordUseDetails.value = prefs.getBoolean(KEY_DISCORD_USE_DETAILS, false)
         discordShowAudioQuality.value = prefs.getBoolean(KEY_DISCORD_SHOW_AUDIO_QUALITY, true)
         discordAdvancedMode.value = prefs.getBoolean(KEY_DISCORD_ADVANCED_MODE, false)
-        discordStatus.value = prefs.getString(KEY_DISCORD_STATUS, "online").orEmpty()
+        discordStatus.value = prefs.getString(KEY_DISCORD_STATUS, DISCORD_STATUS_AUTO).orEmpty()
+            .ifEmpty { DISCORD_STATUS_AUTO }
         discordActivityType.value = prefs.getString(KEY_DISCORD_ACTIVITY_TYPE, "listening").orEmpty()
         discordActivityName.value = prefs.getString(KEY_DISCORD_ACTIVITY_NAME, "").orEmpty()
         discordButton1Text.value = prefs.getString(KEY_DISCORD_BUTTON_1_TEXT, "").orEmpty()
@@ -2044,10 +2058,35 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, value).apply()
     }
 
+    fun setDiscordPresenceMode(value: String) {
+        val normalized = if (value == DISCORD_MODE_EXPERIMENTAL) {
+            DISCORD_MODE_EXPERIMENTAL
+        } else {
+            DISCORD_MODE_OFFICIAL
+        }
+        if (discordPresenceMode.value == normalized) return
+        setDiscordRpcEnabled(false)
+        discordPresenceMode.value = normalized
+        prefs.edit().putString(KEY_DISCORD_PRESENCE_MODE, normalized).apply()
+    }
+
+    fun setDiscordExperimentalAccepted(value: Boolean) {
+        discordExperimentalAccepted.value = value
+        prefs.edit().putBoolean(KEY_DISCORD_EXPERIMENTAL_ACCEPTED, value).apply()
+    }
+
     /** Writes through to the encrypted store; pass "" to disconnect. */
     fun setDiscordToken(value: String) {
+        _discordTokenRejected.value = false
         discordToken.value = value
         authStore.discordToken = value.ifEmpty { null }
+    }
+
+    fun markDiscordTokenRejected(token: String) {
+        if (discordToken.value != token) return
+        setDiscordRpcEnabled(false)
+        _discordTokenRejected.value = true
+        setDiscordAccount("", "", null)
     }
 
     fun setDiscordAccount(username: String, name: String, avatar: String?) {
@@ -2549,6 +2588,8 @@ object AppSettings {
     private const val KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY = "listenbrainz_primary_artist_only"
     private const val KEY_SPOTIFY_SPDC_TOKEN = "spotify_spdc_token"
 
+    private const val KEY_DISCORD_PRESENCE_MODE = "discord_presence_mode"
+    private const val KEY_DISCORD_EXPERIMENTAL_ACCEPTED = "discord_experimental_accepted"
     private const val KEY_DISCORD_USERNAME = "discord_username"
     private const val KEY_DISCORD_NAME = "discord_name"
     private const val KEY_DISCORD_AVATAR = "discord_avatar"

@@ -73,6 +73,7 @@ fun AccountAndScrobblingScreen(
     onSignOut: () -> Unit,
     onOpenListenBrainzLogin: () -> Unit,
     onOpenLastfmLogin: () -> Unit,
+    onOpenLastfmDirectLogin: () -> Unit,
     onOpenDiscord: () -> Unit,
     onOpenSpotify: () -> Unit,
     onConnectYouTube: () -> Unit,
@@ -115,7 +116,10 @@ fun AccountAndScrobblingScreen(
     val listenBrainzEnabled by AppSettings.listenBrainzEnabled.collectAsStateWithLifecycle()
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
     val listenBrainzPrimaryArtistOnly by AppSettings.listenBrainzPrimaryArtistOnly.collectAsStateWithLifecycle()
+    val discordMode by AppSettings.discordPresenceMode.collectAsStateWithLifecycle()
     val discordLink by LocalDiscordPresence.accountLink.collectAsStateWithLifecycle()
+    val discordToken by AppSettings.discordToken.collectAsStateWithLifecycle()
+    val discordTokenRejected by AppSettings.discordTokenRejected.collectAsStateWithLifecycle()
     val discordRpcEnabled by AppSettings.discordRpcEnabled.collectAsStateWithLifecycle()
     val spotifyConnected by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
     val youtubePremiumAudio by AppSettings.youtubePremiumAudio.collectAsStateWithLifecycle()
@@ -284,6 +288,12 @@ fun AccountAndScrobblingScreen(
                 icon = ImageVector.vectorResource(R.drawable.ic_discord),
                 title = "Discord",
                 subtitle = when {
+                    discordMode == AppSettings.DISCORD_MODE_EXPERIMENTAL -> when {
+                        discordTokenRejected -> stringResource(R.string.discord_reconnect)
+                        discordToken.isBlank() -> stringResource(R.string.not_connected)
+                        !discordRpcEnabled -> stringResource(R.string.connected_presence_off)
+                        else -> stringResource(R.string.sharing_listens)
+                    }
                     !BuildConfig.HAS_DISCORD_SDK -> stringResource(R.string.discord_local_unavailable)
                     discordLink == LocalDiscordPresence.LinkState.CONNECTING -> stringResource(R.string.discord_link_connecting)
                     discordLink == LocalDiscordPresence.LinkState.RECONNECTING -> stringResource(R.string.discord_link_reconnecting)
@@ -339,17 +349,32 @@ fun AccountAndScrobblingScreen(
                     )
                 }
                 RowDivider()
-                SettingsRow(
-                    icon = SfIcons.History,
-                    title = if (lastFmConnected) "Last.fm" else stringResource(R.string.lastfm_connect),
-                    subtitle = when {
-                        lastFmConnected -> stringResource(R.string.signed_in_as, lastfmUsername)
-                        canConnectLastFm -> stringResource(R.string.lastfm_browser_intro)
-                        else -> stringResource(R.string.lastfm_backend_unconfigured)
-                    },
-                    enabled = lastFmConnected || canConnectLastFm,
-                    onClick = onOpenLastfmLogin.takeIf { canConnectLastFm && !lastFmConnected },
-                )
+                if (lastFmConnected || canConnectLastFm) {
+                    SettingsRow(
+                        icon = SfIcons.History,
+                        title = if (lastFmConnected) "Last.fm" else stringResource(R.string.lastfm_connect),
+                        subtitle = if (lastFmConnected) stringResource(R.string.signed_in_as, lastfmUsername)
+                        else stringResource(R.string.lastfm_browser_intro),
+                        onClick = onOpenLastfmLogin.takeUnless { lastFmConnected },
+                    )
+                }
+                if (!lastFmConnected) {
+                    if (canConnectLastFm) RowDivider()
+                    SettingsRow(
+                        icon = SfIcons.Key,
+                        title = stringResource(R.string.lastfm_direct_connect),
+                        subtitle = stringResource(R.string.lastfm_direct_connect_subtitle),
+                        onClick = onOpenLastfmDirectLogin,
+                    )
+                    if (!canConnectLastFm) {
+                        Text(
+                            stringResource(R.string.lastfm_backend_unconfigured),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
                 if (lastFmError) {
                     Text(
                         stringResource(R.string.lastfm_action_failed),

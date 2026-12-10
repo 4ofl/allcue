@@ -1,5 +1,6 @@
 package com.my.kizzy.gateway
 
+import com.my.kizzy.gateway.entities.GatewaySession
 import com.my.kizzy.gateway.entities.Heartbeat
 import com.my.kizzy.gateway.entities.Identify.Companion.toIdentifyPayload
 import com.my.kizzy.gateway.entities.Payload
@@ -40,6 +41,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -159,13 +162,21 @@ open class DiscordWebSocket(
     private var immediateRetry = false
 
     /**
-     * The last presence handed to [sendActivity], replayed after a reconnect.
+     * The last desired presence handed to [sendActivity] or [clearActivity],
+     * replayed after a reconnect or re-evaluated when external sessions change.
      *
      * Its timestamps are absolute instants rather than offsets, so a presence
      * built one socket ago is still correct on the next one.
      */
     @Volatile
-    private var lastPresence: Presence? = null
+    private var desiredPresence: Presence? = null
+
+    /**
+     * Status of the user's other active Discord sessions (excluding [sessionId]),
+     * or null when no other non-invisible/non-offline session exists.
+     */
+    @Volatile
+    private var externalSessionStatus: String? = null
 
     /**
      * What has already been delivered on the *current* session. Cleared with the
@@ -173,6 +184,8 @@ open class DiscordWebSocket(
      */
     @Volatile
     private var deliveredPresence: Presence? = null
+
+    private val presenceMutex = Mutex()
 
     /** Starts the connection loop if it isn't already running. */
     fun connect() {
@@ -286,6 +299,7 @@ open class DiscordWebSocket(
         resumeGatewayUrl = null
         sessionId = null
         sequence = 0
+        externalSessionStatus = null
     }
 
     /**
@@ -323,9 +337,10 @@ open class DiscordWebSocket(
                 val ready = json.decodeFromJsonElement<Ready>(this.d!!)
                 sessionId = ready.sessionId
                 resumeGatewayUrl = ready.resumeGatewayUrl + "/?v=9&encoding=json"
+                externalSessionStatus = resolveExternalSessionStatus(ready.sessions, sessionId)
                 logger.info(
                     "Gateway READY: resume_gateway_url updated to $resumeGatewayUrl, " +
-                        "session_id updated to $sessionId",
+                        "session_id updated to $sessionId, externalStatus=$externalSessionStatus",
                 )
                 onSessionReady()
                 return
@@ -334,6 +349,11 @@ open class DiscordWebSocket(
             "RESUMED" -> {
                 logger.info("Gateway: Session Resumed")
                 onSessionReady()
+            }
+
+            "SESSIONS_REPLACE" -> {
+                val sessions = json.decodeFromJsonElement<List<GatewaySession>>(this.d!!)
+                onSessionsUpdated(sessions)
             }
 
             else -> {}
@@ -351,10 +371,25 @@ open class DiscordWebSocket(
     private fun onSessionReady() {
         lastAckAt = elapsedRealtimeMs()
         sessionReady.value = true
-        val presence = lastPresence ?: return
+        val desired = desiredPresence ?: return
+        val resolved = resolvePresenceForSessions(desired, externalSessionStatus)
         launch {
             logger.info("Gateway: replaying presence onto the new session")
-            runCatching { sendPresence(presence) }
+            runCatching { sendPresence(resolved) }
+        }
+    }
+
+    private fun onSessionsUpdated(sessions: List<GatewaySession>) {
+        val nextStatus = resolveExternalSessionStatus(sessions, sessionId)
+        if (nextStatus == externalSessionStatus) return
+        externalSessionStatus = nextStatus
+        val desired = desiredPresence ?: return
+        if (desired.status == STATUS_AUTO && sessionReady.value && !isStale()) {
+            val resolved = resolvePresenceForSessions(desired, nextStatus)
+            launch {
+                logger.info("Gateway: external Discord sessions changed (status=$nextStatus); updating presence")
+                runCatching { sendPresence(resolved) }
+            }
         }
     }
 
@@ -486,7 +521,7 @@ open class DiscordWebSocket(
     fun close() {
         closed = true
         sessionReady.value = false
-        lastPresence = null
+        desiredPresence = null
         heartbeatJob?.cancel()
         heartbeatJob = null
         connectionLoop?.cancel()
@@ -518,7 +553,7 @@ open class DiscordWebSocket(
      * waiting forever would have saved.
      */
     suspend fun sendActivity(presence: Presence) {
-        lastPresence = presence
+        desiredPresence = presence
         if (closed) return
         // A socket that has gone quiet reports itself open, so it has to be
         // dropped rather than waited on — otherwise this returns "sent" for a
@@ -533,7 +568,7 @@ open class DiscordWebSocket(
             logger.warning("Gateway: no session for presence push; it will be replayed on reconnect")
             return
         }
-        sendPresence(presence)
+        sendPresence(resolvePresenceForSessions(presence, externalSessionStatus))
     }
 
     /**
@@ -544,24 +579,29 @@ open class DiscordWebSocket(
      * long as the gateway session that set it, so with the socket already down
      * there is nothing left on Discord to clear — dialling one purely to say
      * nothing would hold up the caller, and the caller here is a pause or a
-     * teardown. Recording it as [lastPresence] is the part that still matters:
+     * teardown. Recording it as [desiredPresence] is the part that still matters:
      * it makes the *clear* the thing a later reconnect replays, so a socket that
      * dropped while paused can't come back advertising a stopped track.
      */
     suspend fun clearActivity() {
-        val presence = Presence(activities = emptyList())
-        lastPresence = presence
+        val clearStatus = if (desiredPresence?.status == STATUS_AUTO || desiredPresence == null) {
+            STATUS_INVISIBLE
+        } else {
+            desiredPresence?.status ?: "online"
+        }
+        val presence = Presence(activities = emptyList(), afk = true, since = 0L, status = clearStatus)
+        desiredPresence = presence
         if (closed || !isSocketConnectedToAccount()) return
         sendPresence(presence)
     }
 
-    private suspend fun sendPresence(presence: Presence) {
+    private suspend fun sendPresence(presence: Presence) = presenceMutex.withLock {
         // Discord rate-limits presence updates, and there are two routes to
         // sending one: this call, and the replay a fresh session triggers. On a
         // reconnect both fire with the same payload, so the second is dropped.
         if (deliveredPresence == presence) {
             logger.info("Gateway: presence unchanged on this session; not resending")
-            return
+            return@withLock
         }
         logger.info("Gateway: Sending $PRESENCE_UPDATE")
         // Recorded only if the frame actually left, so a push that arrived just
@@ -573,6 +613,44 @@ open class DiscordWebSocket(
     }
 
     companion object {
+        const val STATUS_AUTO = "auto"
+        const val STATUS_INVISIBLE = "invisible"
+        private val INACTIVE_SESSION_STATUSES = setOf("offline", "invisible")
+        private val STATUS_PRIORITY = listOf("online", "dnd", "idle")
+
+        internal fun resolveExternalSessionStatus(
+            sessions: List<GatewaySession>,
+            ownSessionId: String?,
+        ): String? {
+            val activeStatuses = sessions.asSequence()
+                .filter { session ->
+                    session.sessionId.isNotBlank() &&
+                        (ownSessionId == null || session.sessionId != ownSessionId) &&
+                        session.status.lowercase() !in INACTIVE_SESSION_STATUSES
+                }
+                .map { it.status.lowercase() }
+                .toSet()
+            if (activeStatuses.isEmpty()) return null
+            return STATUS_PRIORITY.firstOrNull { it in activeStatuses } ?: activeStatuses.first()
+        }
+
+        internal fun resolvePresenceForSessions(
+            desired: Presence,
+            externalStatus: String?,
+        ): Presence {
+            if (desired.status != STATUS_AUTO) return desired
+            return if (externalStatus != null) {
+                desired.copy(status = externalStatus)
+            } else {
+                Presence(
+                    activities = emptyList(),
+                    afk = true,
+                    since = 0L,
+                    status = STATUS_INVISIBLE,
+                )
+            }
+        }
+
         private val INITIAL_RECONNECT_DELAY = 1.seconds
         private val MAX_RECONNECT_DELAY = 60.seconds
 

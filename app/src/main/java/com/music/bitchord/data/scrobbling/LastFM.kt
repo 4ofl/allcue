@@ -86,7 +86,7 @@ object LastFM {
         extra: Map<String, String> = emptyMap(),
         format: String = "json",
     ) {
-        headers.append(HttpHeaders.UserAgent, "BitChord (https://github.com/kushagrasinghx/BitChord)")
+        headers.append(HttpHeaders.UserAgent, "AllCue (https://github.com/4ofl/allcue)")
         val paramsForSig =
             mutableMapOf(
                 "method" to method,
@@ -105,6 +105,40 @@ object LastFM {
                     append("format", format)
                 },
             ),
+        )
+    }
+
+    suspend fun getToken() =
+        runCatching {
+            postAndDecode<TokenResponse>(
+                method = "auth.getToken",
+            )
+        }
+
+    suspend fun getSession(token: String) =
+        runCatching {
+            postAndDecode<Authentication>(
+                method = "auth.getSession",
+                extra = mapOf("token" to token),
+            )
+        }
+
+    fun getAuthUrl(token: String): String {
+        val config = runtimeConfig
+        return if (config.endpoint == LIBREFM_API_ENDPOINT) {
+            "https://libre.fm/api/auth?api_key=${config.apiKey}&token=$token"
+        } else {
+            "https://www.last.fm/api/auth/?api_key=${config.apiKey}&token=$token"
+        }
+    }
+
+    suspend fun getMobileSession(
+        username: String,
+        password: String,
+    ) = runCatching {
+        postAndDecode<Authentication>(
+            method = "auth.getMobileSession",
+            extra = mapOf("username" to username, "password" to password),
         )
     }
 
@@ -171,6 +205,21 @@ object LastFM {
         )
     }
 
+    fun initialize(
+        apiKey: String,
+        secret: String,
+    ) {
+        require(apiKey.isNotBlank() && secret.isNotBlank()) {
+            "Last.fm API credentials are not configured for this build"
+        }
+        configure(
+            endpoint = runtimeConfig.endpoint,
+            apiKey = apiKey,
+            secret = secret,
+            sessionKey = runtimeConfig.sessionKey,
+        )
+    }
+
     fun configure(
         endpoint: String,
         apiKey: String,
@@ -215,6 +264,19 @@ object LastFM {
     }
 
     private fun requireSessionKey(): String = runtimeConfig.sessionKey ?: throw LastFmException(9, "Session key missing")
+
+    private suspend inline fun <reified T> postAndDecode(
+        method: String,
+        sessionKey: String? = null,
+        extra: Map<String, String> = emptyMap(),
+    ): T =
+        json.decodeFromString(
+            postAndRead(
+                method = method,
+                sessionKey = sessionKey,
+                extra = extra,
+            ),
+        )
 
     private suspend fun postAndRead(
         method: String,

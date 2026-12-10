@@ -30,6 +30,11 @@ val lastfmApiKey: String = (
         ?: ""
     ).trim()
 val lastfmBackendUrl = (localProps.getProperty("LASTFM_BACKEND_URL") ?: System.getenv("LASTFM_BACKEND_URL") ?: "").trim()
+val lastfmSecret: String = (
+    localProps.getProperty("LASTFM_SECRET")
+        ?: System.getenv("LASTFM_SECRET")
+        ?: ""
+    ).trim()
 val discordSdkDir = rootProject.file(".gradle/discord-sdk")
 val discordSdkAar = discordSdkDir.resolve("discord_partner_sdk.aar")
 val hasDiscordSdk = discordSdkAar.isFile
@@ -102,6 +107,7 @@ android {
         // Last.fm credentials are supplied locally and never committed.
         buildConfigField("String", "LASTFM_API_KEY", "\"${lastfmApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "LASTFM_BACKEND_URL", "\"${lastfmBackendUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "LASTFM_SECRET", "\"${lastfmSecret.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField(
             "String",
             "LISTEN_TOGETHER_SERVER",

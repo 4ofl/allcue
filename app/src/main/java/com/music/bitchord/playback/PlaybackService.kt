@@ -761,6 +761,14 @@ class PlaybackService : MediaLibraryService() {
 
     private var listenBrainzDurationMs: Long? = null
 
+    /**
+     * The gateway connection publishing what's playing to Discord when
+     * Experimental (Token / WebView) mode is active, or null when off / Official.
+     */
+    private var discordRpc: DiscordRPC? = null
+    private var discordUpdateJob: Job? = null
+    private var discordPresenceUp = false
+
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     /** Canonical context owner for the active local bounded album/playlist. */
@@ -8411,9 +8419,50 @@ class PlaybackService : MediaLibraryService() {
 
     // ---- Discord Rich Presence -------------------------------------------------
 
+    private fun isExperimentalDiscordMode(): Boolean =
+        AppSettings.discordPresenceMode.value == AppSettings.DISCORD_MODE_EXPERIMENTAL
+
+    private suspend fun teardownDiscordRpc() {
+        discordUpdateJob?.cancel()
+        discordRpc?.let { rpc ->
+            val wasUp = discordPresenceUp
+            discordPresenceUp = false
+            withContext(Dispatchers.IO + NonCancellable) {
+                withTimeoutOrNull(DISCORD_TEARDOWN_TIMEOUT_MS) {
+                    if (wasUp) runCatching { rpc.close() }
+                }
+                runCatching { rpc.closeRPC() }
+            }
+        }
+        discordRpc = null
+    }
+
     private fun observeDiscord() {
+        // Experimental (Token / WebView) gateway connection lifecycle.
+        scope.launch {
+            combine(
+                AppSettings.discordPresenceMode,
+                AppSettings.discordToken,
+                AppSettings.discordRpcEnabled,
+            ) { mode, token, enabled ->
+                token.takeIf {
+                    mode == AppSettings.DISCORD_MODE_EXPERIMENTAL && enabled && it.isNotBlank()
+                }
+            }
+                .distinctUntilChanged()
+                .collectLatest { token ->
+                    teardownDiscordRpc()
+                    if (token == null) return@collectLatest
+                    LocalDiscordPresence.clear()
+                    discordRpc = DiscordRPC(this@PlaybackService, token)
+                    player?.takeIf { it.isPlaying }?.let(::pushDiscordPresence)
+                }
+        }
+
+        // Official (OAuth / Discord Social SDK) presence refresh loop.
         scope.launch {
             combine<Any, List<Any>>(
+                AppSettings.discordPresenceMode,
                 AppSettings.discordRpcEnabled,
                 AppSettings.discordUseDetails,
                 AppSettings.discordShowAudioQuality,
@@ -8428,8 +8477,8 @@ class PlaybackService : MediaLibraryService() {
                 AppSettings.playbackSpeed,
                 NerdStats.current.map { discordAudioQualityLine(it).orEmpty() }.distinctUntilChanged(),
             ) { it.toList() }.distinctUntilChanged().collectLatest {
-                if (!AppSettings.discordRpcEnabled.value) {
-                    clearDiscordPresence()
+                if (isExperimentalDiscordMode() || !AppSettings.discordRpcEnabled.value) {
+                    LocalDiscordPresence.clear()
                     return@collectLatest
                 }
                 while (true) {
@@ -8439,11 +8488,97 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         }
+
+        // Experimental card contents + playback rate changes.
+        scope.launch {
+            combine<Any, List<Any>>(
+                AppSettings.discordUseDetails,
+                AppSettings.discordStatus,
+                AppSettings.discordActivityType,
+                AppSettings.discordActivityName,
+                AppSettings.discordButton1Text,
+                AppSettings.discordButton1Visible,
+                AppSettings.discordButton2Text,
+                AppSettings.discordButton2Visible,
+                AppSettings.playbackSpeed,
+            ) { it.toList() }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    if (isExperimentalDiscordMode()) {
+                        player?.takeIf { p -> p.isPlaying }?.let(::pushDiscordPresence)
+                    }
+                }
+        }
+
+        // Experimental audio quality changes.
+        scope.launch {
+            combine(
+                NerdStats.current,
+                AppSettings.discordShowAudioQuality,
+            ) { stats, enabled ->
+                discordAudioQualityLine(stats).takeIf { enabled }
+            }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    if (isExperimentalDiscordMode()) {
+                        player?.takeIf { p -> p.isPlaying }?.let(::pushDiscordPresence)
+                    }
+                }
+        }
+
+        // Experimental gateway reconnect nudge when network returns or switches transport.
+        scope.launch {
+            AppSettings.meteredConnection
+                .drop(1)
+                .collect { metered ->
+                    if (metered == null || !isExperimentalDiscordMode()) return@collect
+                    val rpc = discordRpc ?: return@collect
+                    withContext(Dispatchers.IO) { runCatching { rpc.wakeUp() } }
+                    if (discordPresenceUp) {
+                        player?.takeIf { p -> p.isPlaying }?.let(::pushDiscordPresence)
+                    }
+                }
+        }
     }
 
     private fun pushDiscordPresence(exoPlayer: ExoPlayer) {
         if (!AppSettings.discordRpcEnabled.value || !exoPlayer.isPlaying) return
         val song = exoPlayer.currentMediaItem?.toSong() ?: return
+
+        if (isExperimentalDiscordMode()) {
+            val rpc = discordRpc ?: return
+            val positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val durationMs = exoPlayer.duration.takeIf { it > 0 } ?: 0L
+            val speed = AppSettings.playbackSpeed.value
+            val audioQuality = discordAudioQualityLine(NerdStats.current.value)
+                .takeIf { AppSettings.discordShowAudioQuality.value }
+
+            discordUpdateJob?.cancel()
+            discordPresenceUp = true
+            discordUpdateJob = scope.launch(Dispatchers.IO) {
+                rpc.updateSong(
+                    song = song,
+                    currentPlaybackTimeMillis = positionMs,
+                    durationMillis = durationMs,
+                    playbackSpeed = speed,
+                    useDetails = AppSettings.discordUseDetails.value,
+                    status = AppSettings.discordStatus.value,
+                    button1Text = AppSettings.discordButton1Text.value,
+                    button1Visible = AppSettings.discordButton1Visible.value,
+                    button2Text = AppSettings.discordButton2Text.value,
+                    button2Visible = AppSettings.discordButton2Visible.value,
+                    activityType = AppSettings.discordActivityType.value,
+                    activityName = AppSettings.discordActivityName.value,
+                    audioQuality = audioQuality,
+                ).onFailure {
+                    TrackLog.d("AllCue", "Discord presence failed: ${it.message}", about = song.videoId)
+                }
+            }
+            return
+        }
+
         val speed = AppSettings.playbackSpeed.value.coerceAtLeast(0.1f)
         val elapsed = (exoPlayer.currentPosition.coerceAtLeast(0L) / speed).toLong()
         val now = System.currentTimeMillis()
@@ -8477,7 +8612,16 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
-    private fun clearDiscordPresence() = LocalDiscordPresence.clear()
+    private fun clearDiscordPresence() {
+        LocalDiscordPresence.clear()
+        val rpc = discordRpc ?: return
+        if (!discordPresenceUp) return
+        discordPresenceUp = false
+        discordUpdateJob?.cancel()
+        discordUpdateJob = scope.launch(Dispatchers.IO) {
+            runCatching { rpc.close() }
+        }
+    }
 
     /**
      * Submits a finished ListenBrainz listen, but only if the service is
@@ -8611,6 +8755,17 @@ class PlaybackService : MediaLibraryService() {
         // cancelled a few lines down and the sampler goes with it.
         ListeningRecorder.onStopped()
         clearDiscordPresence()
+        discordRpc?.let { rpc ->
+            discordRpc = null
+            val wasUp = discordPresenceUp
+            discordPresenceUp = false
+            CoroutineScope(Dispatchers.IO).launch {
+                withTimeoutOrNull(DISCORD_TEARDOWN_TIMEOUT_MS) {
+                    if (wasUp) runCatching { rpc.close() }
+                }
+                runCatching { rpc.closeRPC() }
+            }
+        }
         scope.cancel()
         QueueShuffle.isCrossfadeTransitioning = null
         crossfade?.release()
@@ -10467,6 +10622,7 @@ class PlaybackService : MediaLibraryService() {
          * this is a bound on politeness, not on correctness, and it is short
          * because whatever is tearing down is waiting on it.
          */
+        const val DISCORD_TEARDOWN_TIMEOUT_MS = 3_000L
 
         /** Upper bound per range; [PlayerClient.rangeBytesFor] narrows it per client. */
         const val STREAM_CHUNK_BYTES = 1L * 1024 * 1024

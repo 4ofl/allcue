@@ -107,6 +107,107 @@ fun ListenBrainzTokenAlert(
 
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
+fun LastfmLoginAlert(
+    hazeState: HazeState,
+    apiKeyInput: String,
+    onApiKeyInputChange: (String) -> Unit,
+    apiSecretInput: String,
+    onApiSecretInputChange: (String) -> Unit,
+    showApiCredentials: Boolean,
+    usernameInput: String,
+    onUsernameInputChange: (String) -> Unit,
+    passwordInput: String,
+    onPasswordInputChange: (String) -> Unit,
+    error: String?,
+    loading: Boolean,
+    onSignIn: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val canSubmit = !loading &&
+        usernameInput.isNotBlank() &&
+        passwordInput.isNotBlank() &&
+        (!showApiCredentials || (apiKeyInput.isNotBlank() && apiSecretInput.isNotBlank()))
+    AlertScaffold(hazeState = hazeState, onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 19.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.lastfm_login),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = error ?: stringResource(
+                    if (showApiCredentials) R.string.lastfm_direct_login_description
+                    else R.string.lastfm_login_description,
+                ),
+                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
+                color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            if (showApiCredentials) {
+                PillTextField(
+                    value = apiKeyInput,
+                    onValueChange = onApiKeyInputChange,
+                    placeholder = stringResource(R.string.lastfm_api_key_label),
+                    enabled = !loading,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                )
+                Spacer(Modifier.height(8.dp))
+                PillTextField(
+                    value = apiSecretInput,
+                    onValueChange = onApiSecretInputChange,
+                    placeholder = stringResource(R.string.lastfm_api_secret_label),
+                    enabled = !loading,
+                    isPassword = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            PillTextField(
+                value = usernameInput,
+                onValueChange = onUsernameInputChange,
+                placeholder = stringResource(R.string.username),
+                enabled = !loading,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            )
+            Spacer(Modifier.height(8.dp))
+            PillTextField(
+                value = passwordInput,
+                onValueChange = onPasswordInputChange,
+                placeholder = stringResource(R.string.password),
+                enabled = !loading,
+                isPassword = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = { if (canSubmit) onSignIn() },
+                ),
+            )
+        }
+        AlertRule()
+        AlertAction(
+            label = if (loading) stringResource(R.string.signing_in) else stringResource(R.string.sign_in),
+            emphasised = true,
+            onClick = onSignIn,
+            enabled = canSubmit,
+        )
+        AlertRule()
+        AlertAction(
+            label = stringResource(R.string.cancel),
+            emphasised = false,
+            onClick = onDismiss,
+            enabled = !loading,
+        )
+    }
+}
+
+@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
 fun DiscordTokenAlert(
     hazeState: HazeState,
     tokenInput: String,
