@@ -3474,6 +3474,8 @@ private fun BitChordApp(
                                 windowWidth = windowWidth,
                                 signedIn = signedIn,
                                 account = account,
+                                youtubeConnected = youtubeAccount != null,
+                                youtubeChannel = connectedYouTubeChannel,
                                 onSignIn = {
                                     navigator.clear()
                                     webSession = WebSessionMode.SIGN_IN

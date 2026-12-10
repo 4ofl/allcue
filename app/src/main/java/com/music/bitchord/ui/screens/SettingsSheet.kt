@@ -152,6 +152,7 @@ import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.performance.resolvePerformanceRefreshRate
 import com.music.bitchord.ui.performance.supportedPerformanceRefreshRates
+import com.music.bitchord.data.YouTubeLibrary
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.NerdStats
@@ -188,11 +189,13 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(
+internal fun SettingsScreen(
     /** The window's width, for the gates that depend on it. */
     windowWidth: Dp,
     signedIn: Boolean,
     account: Account?,
+    youtubeConnected: Boolean,
+    youtubeChannel: YouTubeLibrary.Channel?,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onAccountScrobbling: () -> Unit,
@@ -460,11 +463,16 @@ fun SettingsScreen(
     val accountSettings: @Composable () -> Unit = {
         SearchableSettingsGroup(search) {
             val accountTitle = stringResource(R.string.account_integrations)
-            // What the row opens is the scrobbling screen, so the services it
-            // signs into are worth typing at this field even though none of
-            // them is named on the row itself.
-            row(accountTitle, "scrobbling", "last.fm", "listenbrainz") {
-                val avatarUrl = account?.thumbnailUrl?.takeIf { signedIn }
+            row(accountTitle, "youtube", "scrobbling", "last.fm", "listenbrainz") {
+                val avatarUrl = if (youtubeConnected) youtubeChannel?.thumbnailUrl
+                else account?.thumbnailUrl?.takeIf { signedIn }
+                val subtitle = when {
+                    youtubeConnected -> youtubeChannel?.title?.takeIf { it.isNotBlank() }?.let {
+                        stringResource(R.string.youtube_connected_channel, it)
+                    } ?: stringResource(R.string.youtube_connected_status)
+                    signedIn -> stringResource(R.string.youtube_music_signed_in_status)
+                    else -> stringResource(R.string.youtube_connect)
+                }
                 SettingsRow(
                     icon = SfIcons.Person,
                     iconContent = avatarUrl?.let { url ->
@@ -478,8 +486,7 @@ fun SettingsScreen(
                         }
                     },
                     title = accountTitle,
-                    subtitle = account?.email?.takeIf { it.isNotBlank() }
-                        ?: stringResource(if (signedIn) R.string.signed_in else R.string.not_signed_in),
+                    subtitle = subtitle,
                     onClick = onAccountScrobbling,
                 )
             }
