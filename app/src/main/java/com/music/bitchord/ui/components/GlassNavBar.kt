@@ -75,9 +75,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.platform.LocalDensity
 import com.music.bitchord.ui.player.morph.PlayerSheet
-import com.music.bitchord.ui.player.morph.playerSheetControls
 import com.music.bitchord.ui.player.morph.playerSheetForeground
-import com.music.bitchord.ui.player.morph.playerSheetMiniArtwork
 import com.music.bitchord.ui.player.morph.playerSheetSource
 
 /**
@@ -297,7 +295,7 @@ private fun GlassNowPlaying(
                 .padding(start = 14.dp, end = 8.dp + 3.dp * progress, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassAccessoryArtwork(song, dock, sheet, autoMixArtwork)
+            GlassAccessoryArtwork(song, dock, autoMixArtwork)
             Column(Modifier.weight(1f).padding(start = 9.dp, end = 4.dp)) {
                 val secondary = contentColor.copy(alpha = 0.68f)
                 ExplicitSongTitle(
@@ -309,7 +307,7 @@ private fun GlassNowPlaying(
                 )
                 FadingLine(text = song.artist, style = MaterialTheme.typography.labelMedium, color = secondary)
             }
-            Box(Modifier.size(slot).playerSheetControls(sheet), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(slot), contentAlignment = Alignment.Center) {
                 if (isLoading) {
                     CircularProgressIndicator(Modifier.size(18.dp), color = contentColor, strokeWidth = 2.dp)
                 } else {
@@ -360,7 +358,6 @@ private fun GlassNowPlaying(
 private fun GlassAccessoryArtwork(
     song: Song,
     dock: PlayerDock?,
-    sheet: PlayerSheet?,
     artwork: (@Composable (String?, Modifier) -> Unit)?,
 ) {
     val video = song.isVideo && MusicOnlyPlayback.showsPicture(song.videoId)
@@ -370,7 +367,6 @@ private fun GlassAccessoryArtwork(
     Box(
         Modifier.size(width, ACCESSORY_ART_SIZE)
             .playerDockArt(dock, ACCESSORY_ART_CORNER)
-            .playerSheetMiniArtwork(sheet.takeUnless { video }, song.videoId, ACCESSORY_ART_CORNER)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {

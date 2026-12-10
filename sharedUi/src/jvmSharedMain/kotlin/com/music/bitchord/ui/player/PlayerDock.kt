@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
@@ -146,7 +145,3 @@ internal fun fullBleedDockRect(expanded: Rect, mini: Rect, openFraction: Float):
 
 /** The [PlayerDock] around the player, if its host has a mini player to dock into. */
 val LocalPlayerDock = staticCompositionLocalOf<PlayerDock?> { null }
-
-/** Optional placement and reveal treatment for a host's artwork handoff. */
-val LocalPlayerArtworkTransition =
-    staticCompositionLocalOf<(@Composable (trackId: String, fullBleed: Boolean) -> Modifier)?> { null }

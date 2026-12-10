@@ -3736,12 +3736,6 @@ fun NowPlayingScreen(
                                     scaleY = scale
                                     translationX = swipeSettle.value * (1f - p()) * (1f - share) * t
                                 }
-                                .then(
-                                    if (videoMode) Modifier
-                                    else LocalPlayerArtworkTransition.current?.invoke(
-                                        song.videoId, heroMode && !lyricsOpen && !queueOpen,
-                                    ) ?: Modifier,
-                                )
                                 // Haze must observe the drawable layer itself, the
                                 // banner included — a source on the surrounding layout
                                 // only captured its mesh backdrop.

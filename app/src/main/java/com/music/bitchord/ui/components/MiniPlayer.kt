@@ -66,9 +66,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.animateDpAsState
 import com.music.bitchord.ui.player.morph.PlayerSheet
-import com.music.bitchord.ui.player.morph.playerSheetControls
 import com.music.bitchord.ui.player.morph.playerSheetForeground
-import com.music.bitchord.ui.player.morph.playerSheetMiniArtwork
 import com.music.bitchord.ui.player.morph.playerSheetSource
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
@@ -385,7 +383,6 @@ internal fun MiniPlayer(
                 modifier = Modifier
                     .size(width = artWidth, height = 40.dp)
                     .playerDockArt(dock, ART_CORNER)
-                    .playerSheetMiniArtwork(sheet.takeUnless { showsPicture }, song.videoId, ART_CORNER)
                     .clip(RoundedCornerShape(ART_CORNER))
                     .thumbnailBorder(RoundedCornerShape(ART_CORNER))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
@@ -422,7 +419,7 @@ internal fun MiniPlayer(
                 )
             }
             if (isLoading) {
-                Box(Modifier.size(GLYPH_SLOT).playerSheetControls(sheet), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(GLYPH_SLOT), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(
                         color = MaterialTheme.colorScheme.onBackground,
                         strokeWidth = 2.dp,
@@ -436,7 +433,7 @@ internal fun MiniPlayer(
                         playPauseMotion.onTap()
                         onPlayPause()
                     },
-                    modifier = Modifier.size(GLYPH_SLOT).playerSheetControls(sheet),
+                    modifier = Modifier.size(GLYPH_SLOT),
                 ) {
                     PlayerPlayPauseGlyph(
                         motion = playPauseMotion,
