@@ -894,17 +894,19 @@ private fun BitChordApp(
 
     val homeState by viewModel.home.collectAsStateWithLifecycle()
     val homeBrowse by viewModel.homeBrowse.collectAsStateWithLifecycle()
+    val homeBrowseLoading by viewModel.homeBrowseLoading.collectAsStateWithLifecycle()
+    val homePersonalLoading by viewModel.homePersonalLoading.collectAsStateWithLifecycle()
     val dismissedHomePicks by AppSettings.dismissedHomePicks.collectAsStateWithLifecycle()
     val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
     val hideHomeVideos by AppSettings.hideHomeVideos.collectAsStateWithLifecycle()
     val hideTopPicks by AppSettings.hideTopPicks.collectAsStateWithLifecycle()
     val hideHomeMoods by AppSettings.hideHomeMoods.collectAsStateWithLifecycle()
     val recommendationTitle = stringResource(R.string.home_more_like_you_play)
-    val showDiscover = (homeState as? UiState.Success)?.data?.isEmpty() == true
+    val showDiscover = homeState is UiState.Loading || (homeState as? UiState.Success)?.data?.isEmpty() == true
     val visibleHomeState = remember(homeState, homeBrowse, dismissedHomePicks, hideHomeVideos, hideRecents, hideTopPicks, recommendationTitle) {
         val loaded = homeState as? UiState.Success
-        if (loaded != null) {
-            var shelves = loaded.data.mapNotNull { shelf ->
+        if (loaded != null || homeState is UiState.Loading) {
+            var shelves = loaded?.data.orEmpty().mapNotNull { shelf ->
                 if (shelf.title == YtMusicRepository.RECENT_TITLE) shelf
                 else shelf.copy(items = shelf.items.filterNot { it.homeFeedbackId() in dismissedHomePicks })
                     .takeIf { it.items.isNotEmpty() }
@@ -3795,7 +3797,13 @@ private fun BitChordApp(
                                 contentPadding = listPadding,
                                 discoverTitle = stringResource(R.string.home_discover).takeIf { showDiscover },
                                 onDiscover = { selectedTab = TAB_EXPLORE },
-                                showConnectFirst = showDiscover || homeState is UiState.Loading,
+                                showConnectFirst = showDiscover,
+                                pendingPersonalShelf = recommendationTitle.takeIf { homePersonalLoading && !hideTopPicks },
+                                pendingBrowseShelves = if (homeBrowseLoading) listOfNotNull(
+                                    stringResource(R.string.home_albums_and_singles),
+                                    stringResource(R.string.home_song_mixes),
+                                    stringResource(R.string.home_music_videos).takeUnless { hideHomeVideos },
+                                ) else emptyList(),
                                 onNotInterested = viewModel::dismissHomePick,
                                 notInterestedLabel = stringResource(R.string.home_not_interested),
                                 onMoodClick = playMood.takeUnless { hideHomeMoods },

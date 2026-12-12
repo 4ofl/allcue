@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.components
 
+import com.music.bitchord.ui.screens.SectionHeader
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -190,9 +191,14 @@ private fun RecentsHeaderSkeleton() {
  * shelf's is — which is the whole point of a skeleton.
  */
 @Composable
-fun ShelfSkeleton(index: Int = 0, cardWidth: Dp = SHELF_CARD_WIDTH, cardCorner: Dp = 12.dp) {
+fun ShelfSkeleton(
+    index: Int = 0,
+    cardWidth: Dp = SHELF_CARD_WIDTH,
+    cardCorner: Dp = 12.dp,
+    title: String? = null,
+) {
     Column(Modifier.padding(bottom = 26.dp)) {
-        SectionHeaderSkeleton(index = index)
+        if (title == null) SectionHeaderSkeleton(index = index) else SectionHeader(title)
         LazyRow(
             contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
             horizontalArrangement = Arrangement.spacedBy(14.dp),

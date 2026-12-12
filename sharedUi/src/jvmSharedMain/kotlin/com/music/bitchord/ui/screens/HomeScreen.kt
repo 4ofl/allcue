@@ -87,6 +87,7 @@ import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.components.SearchPlayingBars
+import com.music.bitchord.ui.components.ShelfSkeleton
 import com.music.bitchord.ui.components.feedMoreSkeleton
 import com.music.bitchord.ui.components.feedSkeleton
 import com.music.bitchord.ui.components.recentlyPlayedSkeleton
@@ -159,6 +160,8 @@ fun HomeScreen(
     discoverTitle: String? = null,
     onDiscover: (() -> Unit)? = null,
     showConnectFirst: Boolean = false,
+    pendingPersonalShelf: String? = null,
+    pendingBrowseShelves: List<String> = emptyList(),
     onNotInterested: ((ShelfItem) -> Unit)? = null,
     notInterestedLabel: String = "",
 ) {
@@ -231,11 +234,18 @@ fun HomeScreen(
                         onNotInterested = onNotInterested,
                         notInterestedLabel = notInterestedLabel,
                         onMoodsShowAll = onMoodsShowAll,
+                        pendingPersonalShelf = pendingPersonalShelf?.takeIf { pending ->
+                            state.data.none { it.title == pending }
+                        },
                         onItemClick = onItemClick,
                         onItemLongPress = onItemLongPress,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
                     )
+                    pendingBrowseShelves.filter { title -> state.data.none { it.title == title } }
+                        .forEach { title ->
+                            item(key = "skeleton:home:$title") { ShelfSkeleton(title = title) }
+                        }
                     if (onDiscover != null && discoverTitle == null && onMoodClick != null) {
                         item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
                     }
@@ -282,9 +292,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     isPlaying: Boolean,
     onMoodClick: ((TopPickMood, String) -> Unit)? = null,
     onMoodsShowAll: () -> Unit = {},
+    pendingPersonalShelf: String? = null,
     onNotInterested: ((ShelfItem) -> Unit)? = null,
     notInterestedLabel: String = "",
 ) {
+    if (pendingPersonalShelf != null && shelves.firstOrNull()?.title != RECENTS_TITLE) {
+        item(key = "skeleton:personal") { ShelfSkeleton(title = pendingPersonalShelf) }
+    }
     shelves.forEachIndexed { index, shelf ->
         // Find Your Mood follows the lead shelf, as on Apple Music's Home.
         if (index == 1 && onMoodClick != null) {
@@ -315,6 +329,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     notInterestedLabel = notInterestedLabel,
                 )
             }
+        }
+        if (index == 0 && shelf.title == RECENTS_TITLE && pendingPersonalShelf != null) {
+            item(key = "skeleton:personal") { ShelfSkeleton(title = pendingPersonalShelf) }
         }
     }
 }
