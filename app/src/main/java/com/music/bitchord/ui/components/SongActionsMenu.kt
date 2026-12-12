@@ -187,6 +187,7 @@ fun SongActionsMenu(
     resolvingLinks: Boolean = false,
     /** Queue rows already belong to the queue, so hide its insertion actions. */
     fromQueue: Boolean = false,
+    onNotInterested: (() -> Unit)? = null,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
@@ -422,6 +423,7 @@ fun SongActionsMenu(
                 ActionRow(SfIcons.Bug, stringResource(R.string.copy_log), accent = palette.accent, onClick = it)
             }
         }
+        onNotInterested?.let { HomeFeedbackMenuAction(it) }
     }
 
     CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
@@ -442,6 +444,16 @@ fun SongActionsMenu(
  * playlist picker's sheet, or a menu panel.
  */
 internal enum class ActionRowStyle { Sheet, Menu }
+
+@Composable
+internal fun HomeFeedbackMenuAction(onClick: () -> Unit) {
+    IosMenuSeparator()
+    IosMenuRow(
+        label = stringResource(R.string.home_not_interested),
+        icon = BrokenHeart.Outline,
+        onClick = onClick,
+    )
+}
 
 internal val LocalActionRowStyle = staticCompositionLocalOf { ActionRowStyle.Sheet }
 

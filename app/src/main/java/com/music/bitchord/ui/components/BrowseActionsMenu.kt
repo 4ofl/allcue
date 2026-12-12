@@ -151,6 +151,7 @@ fun BrowseActionsMenu(
      */
     onRenameInSheet: (() -> Unit)? = null,
     startRenaming: Boolean = false,
+    onNotInterested: (() -> Unit)? = null,
 ) {
     var renaming by remember { mutableStateOf(startRenaming) }
     var confirmingDelete by remember { mutableStateOf(false) }
@@ -299,6 +300,7 @@ fun BrowseActionsMenu(
                     }
                 }
             }
+            onNotInterested?.let { HomeFeedbackMenuAction(it) }
         }
     }
 }
