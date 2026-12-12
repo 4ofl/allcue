@@ -67,7 +67,7 @@ internal val WelcomeInk = Color(0xFFFFF3EB)
 
 @Composable
 fun OnboardingScreen(
-    signedIn: Boolean,
+    youtubeConnected: Boolean,
     launchIconVisible: Boolean,
     onLogoPositioned: (Rect) -> Unit,
     onConnectYouTube: () -> Unit,
@@ -173,7 +173,7 @@ fun OnboardingScreen(
                                 else Modifier.background(Color.White.copy(alpha = 0.08f), CircleShape),
                             ),
                         ) { Text(stringResource(R.string.onboarding_import_playlist)) }
-                        if (!signedIn) {
+                        if (!youtubeConnected) {
                             TextButton(onClick = onConnectYouTube, enabled = !launchIconVisible, modifier = Modifier.fillMaxWidth()) {
                                 Text(stringResource(R.string.youtube_connect), color = secondary)
                             }

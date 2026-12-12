@@ -5863,7 +5863,7 @@ private fun BitChordApp(
                 exit = fadeOut(tween(190)),
             ) {
                 OnboardingScreen(
-                    signedIn = signedIn,
+                    youtubeConnected = youtubeConnected,
                     launchIconVisible = bootSplashActive,
                     onLogoPositioned = { welcomeLogoWindowBounds = it },
                     onConnectYouTube = {

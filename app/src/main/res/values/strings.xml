@@ -1321,7 +1321,7 @@
     <string name="spotify_import_language_hint" translatable="false">e.g. Punjabi, Marathi, Korean…</string>
     <string name="spotify_library_subtitle">Your Spotify playlists</string>
     <string name="onboarding_welcome">Welcome\nto AllCue</string>
-    <string name="onboarding_welcome_body">Find a song, bring a playlist, or play music from your phone.</string>
+    <string name="onboarding_welcome_body">Find a song, bring a playlist, or play music from your phone. Home learns from what you play in AllCue.</string>
     <string name="onboarding_start_listening">Start listening</string>
     <string name="onboarding_import_playlist">Import a playlist</string>
     <string name="onboarding_skip">Skip</string>
