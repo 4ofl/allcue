@@ -29,10 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.R
@@ -74,6 +72,7 @@ fun SpotifyImportAlert(
     onOpenPlaylist: (String, String) -> Unit,
 ) {
     var link by remember(initialLink) { mutableStateOf(initialLink) }
+    var optionsExpanded by remember { mutableStateOf(false) }
     var privacy by remember { mutableStateOf(PlaylistPrivacy.PRIVATE) }
     var selectedLanguage by remember { mutableStateOf("No Preference") }
     var customLanguageInput by remember { mutableStateOf("") }
@@ -104,29 +103,19 @@ fun SpotifyImportAlert(
     }
 
     AlertScaffold(hazeState = hazeState, onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 520.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 19.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        val finished = state is SpotifyImportState.Finished
+        val message = when {
+            unmatched != null -> stringResource(R.string.spotify_import_unmatched, unmatched.size)
+            status != null -> status
+            signedIn -> stringResource(R.string.spotify_import_description)
+            else -> stringResource(R.string.spotify_import_description_local)
+        }
+        CompactAlertBody(
+            title = stringResource(R.string.spotify_import_title),
+            message = message,
+            messageColor = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         ) {
-            Text(
-                text = stringResource(R.string.spotify_import_title),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            val missed = unmatched
-            if (missed != null) {
-                Text(
-                    text = stringResource(R.string.spotify_import_unmatched, missed.size),
-                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
+            if (unmatched != null) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -137,7 +126,7 @@ fun SpotifyImportAlert(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    missed.forEach { track ->
+                    unmatched.forEach { track ->
                         Text(
                             text = if (track.artist.isBlank()) track.title else "${track.title} · ${track.artist}",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
@@ -145,22 +134,9 @@ fun SpotifyImportAlert(
                         )
                     }
                 }
-            } else {
-                Text(
-                    text = status ?: stringResource(
-                        if (signedIn) R.string.spotify_import_description
-                        else R.string.spotify_import_description_local,
-                    ),
-                    modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                    color = when {
-                        status == null -> MaterialTheme.colorScheme.onSurface
-                        failed -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.primary
-                    },
-                    textAlign = TextAlign.Center,
-                )
-                PillTextField(
+            } else if (!finished) {
+                CompactAlertField(
+                    label = stringResource(R.string.spotify_import_link_label),
                     value = link,
                     onValueChange = {
                         link = it
@@ -171,115 +147,114 @@ fun SpotifyImportAlert(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { if (link.isNotBlank() && !working) start() }),
                 )
-                Text(
-                    text = stringResource(R.string.spotify_import_language_preference),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 14.dp, bottom = 6.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                CompactAlertDisclosure(
+                    label = stringResource(R.string.spotify_import_options),
+                    expanded = optionsExpanded,
+                    onToggle = { optionsExpanded = !optionsExpanded },
                 )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    IMPORT_LANGUAGES.forEach { lang ->
-                        val selected = lang == selectedLanguage
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(percent = 50))
-                                .background(
-                                    if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant,
-                                )
-                                .clickable(enabled = !working) {
-                                    selectedLanguage = lang
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = lang,
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                if (selectedLanguage == "Manual / Other") {
-                    Spacer(Modifier.height(8.dp))
-                    PillTextField(
-                        value = customLanguageInput,
-                        onValueChange = { customLanguageInput = it },
-                        placeholder = stringResource(R.string.spotify_import_language_hint),
-                        enabled = !working,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
-                    )
-                }
-                if (signedIn) {
+                if (optionsExpanded) {
                     Text(
-                        text = stringResource(R.string.who_can_see_it),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 14.dp, bottom = 6.dp),
+                        text = stringResource(R.string.spotify_import_language_preference),
+                        modifier = Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        PlaylistPrivacy.entries.forEach { option ->
-                            val selected = option == privacy
+                        IMPORT_LANGUAGES.forEach { lang ->
+                            val selected = lang == selectedLanguage
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
                                     .clip(RoundedCornerShape(percent = 50))
                                     .background(
                                         if (selected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.surfaceVariant,
                                     )
-                                    .clickable(enabled = !working) { privacy = option }
-                                    .padding(vertical = 7.dp),
+                                    .clickable(enabled = !working) {
+                                        selectedLanguage = lang
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = option.label,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                    text = lang,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                                     color = if (selected) MaterialTheme.colorScheme.onPrimary
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
                     }
+                    if (selectedLanguage == "Manual / Other") {
+                        Spacer(Modifier.height(8.dp))
+                        PillTextField(
+                            value = customLanguageInput,
+                            onValueChange = { customLanguageInput = it },
+                            placeholder = stringResource(R.string.spotify_import_language_hint),
+                            enabled = !working,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                        )
+                    }
+                    if (signedIn) {
+                        Text(
+                            text = stringResource(R.string.who_can_see_it),
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            PlaylistPrivacy.entries.forEach { option ->
+                                val selected = option == privacy
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(percent = 50))
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.surfaceVariant,
+                                        )
+                                        .clickable(enabled = !working) { privacy = option }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = option.label,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
-        AlertRule()
         if (state is SpotifyImportState.Finished) {
-            state.browseId?.let { id ->
-                AlertAction(
-                    label = stringResource(R.string.open_playlist),
-                    emphasised = true,
-                    onClick = { onOpenPlaylist(id, state.title) },
+            val browseId = state.browseId
+            if (browseId != null) {
+                CompactAlertActions(
+                    secondaryLabel = stringResource(R.string.done),
+                    onSecondary = onDismiss,
+                    primaryLabel = stringResource(R.string.open_playlist),
+                    onPrimary = { onOpenPlaylist(browseId, state.title) },
                 )
-                AlertRule()
+            } else {
+                CompactAlertActions(primaryLabel = stringResource(R.string.done), onPrimary = onDismiss)
             }
-            AlertAction(label = stringResource(R.string.done), emphasised = true, onClick = onDismiss)
         } else {
-            AlertAction(
-                label = stringResource(R.string.spotify_import_button),
-                emphasised = true,
-                onClick = ::start,
-                enabled = link.isNotBlank() && !working,
-            )
-            AlertRule()
-            AlertAction(
-                label = stringResource(if (working) R.string.spotify_import_background else R.string.cancel),
-                emphasised = false,
-                onClick = onDismiss,
+            CompactAlertActions(
+                secondaryLabel = stringResource(if (working) R.string.spotify_import_background else R.string.cancel),
+                onSecondary = onDismiss,
+                primaryLabel = stringResource(R.string.spotify_import_button),
+                onPrimary = ::start,
+                primaryEnabled = link.isNotBlank() && !working,
             )
         }
     }
