@@ -132,6 +132,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val home: StateFlow<UiState<List<HomeShelf>>> = _home.asStateFlow()
 
     private var homeJob: Job? = null
+    private val _homePersonalLoading = MutableStateFlow(false)
+    val homePersonalLoading = _homePersonalLoading.asStateFlow()
     private var recommendationArtists = emptyList<Pair<String, String?>>()
     private var recommendations: HomeShelf? = null
 
@@ -141,6 +143,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val exploreBrowse: StateFlow<List<HomeShelf>> = _exploreBrowse.asStateFlow()
     private val _homeBrowse = MutableStateFlow<List<HomeShelf>>(emptyList())
     val homeBrowse: StateFlow<List<HomeShelf>> = _homeBrowse.asStateFlow()
+    private val _homeBrowseLoading = MutableStateFlow(false)
+    val homeBrowseLoading = _homeBrowseLoading.asStateFlow()
     private var musicShelvesJob: Job? = null
     private var homeCandidates = emptyList<HomeShelf>()
     private var homeGenreById = emptyMap<String, String>()
@@ -2015,6 +2019,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         musicShelvesJob?.cancel()
         musicShelvesListener = listener
+        _homeBrowseLoading.value = true
         return viewModelScope.launch {
             val (home, explore) = coroutineScope {
                 val homePage = async { YtMusicRepository.home().getOrNull()?.shelves.orEmpty() }
@@ -2040,7 +2045,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             publishHomeBrowse()
-        }.also { musicShelvesJob = it }
+        }.also { job ->
+            musicShelvesJob = job
+            job.invokeOnCompletion {
+                if (musicShelvesJob === job) _homeBrowseLoading.value = false
+            }
+        }
     }
 
     private suspend fun loadHomeGenreShelves(): List<Pair<String, List<HomeShelf>>> = coroutineScope {
@@ -2096,17 +2106,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .map { it.artist to it.artistId?.takeIf { id -> id.startsWith("UC") } }
                 .distinctBy { (name, id) -> id ?: name.lowercase() }
                 .take(3).toList()
-            if (artists != recommendationArtists) {
-                recommendationArtists = artists
-                recommendations = null
-            }
+            val artistsChanged = artists != recommendationArtists
             val heard = recent.mapTo(mutableSetOf()) { it.id }
             val cached = recommendations?.let { shelf ->
                 shelf.copy(items = shelf.items.filterNot { it.videoId in heard }).takeIf { it.items.isNotEmpty() }
             }
             _home.value = UiState.Success(listOfNotNull(recents, cached))
-            if (!forceRecommendations && cached != null) return@launch
+            if (!forceRecommendations && !artistsChanged && cached != null) return@launch
             if (artists.isEmpty()) return@launch
+            _homePersonalLoading.value = true
             val picks = coroutineScope {
                 artists.map { (name, knownId) ->
                     async {
@@ -2119,13 +2127,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }.flatMap { page -> page.await().filterNot { it.videoId in heard || it.isVideo }.take(6) }
             }.distinctBy { it.videoId }
             if (picks.isNotEmpty()) {
+                recommendationArtists = artists
                 recommendations = HomeShelf(
                     title = text(R.string.home_more_like_you_play),
                     items = picks.map { ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, browseId = null) },
                 )
                 _home.value = UiState.Success(listOfNotNull(recents, recommendations))
             }
-        }.also { homeJob = it }
+        }.also { job ->
+            homeJob = job
+            job.invokeOnCompletion {
+                if (homeJob === job) _homePersonalLoading.value = false
+            }
+        }
     }
 
     fun loadLibrary() {
