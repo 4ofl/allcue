@@ -36,8 +36,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,8 +45,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -83,6 +79,8 @@ import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.RowMoreButton
+import com.music.bitchord.ui.components.leftOutOfHeldPicture
+import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import com.music.bitchord.ui.components.VideoThumbnails
@@ -162,8 +160,8 @@ fun HomeScreen(
     showConnectFirst: Boolean = false,
     pendingPersonalShelf: String? = null,
     pendingBrowseShelves: List<String> = emptyList(),
-    onNotInterested: ((ShelfItem) -> Unit)? = null,
-    notInterestedLabel: String = "",
+    recommendationMenuShelves: Set<String> = emptySet(),
+    onRecommendationMenu: ((ShelfItem, String) -> Unit)? = null,
 ) {
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -231,8 +229,8 @@ fun HomeScreen(
                     itemsIndexedShelves(
                         shelves = state.data,
                         onMoodClick = onMoodClick.takeIf { onDiscover == null },
-                        onNotInterested = onNotInterested,
-                        notInterestedLabel = notInterestedLabel,
+                        recommendationMenuShelves = recommendationMenuShelves,
+                        onRecommendationMenu = onRecommendationMenu,
                         onMoodsShowAll = onMoodsShowAll,
                         pendingPersonalShelf = pendingPersonalShelf?.takeIf { pending ->
                             state.data.none { it.title == pending }
@@ -293,8 +291,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     onMoodClick: ((TopPickMood, String) -> Unit)? = null,
     onMoodsShowAll: () -> Unit = {},
     pendingPersonalShelf: String? = null,
-    onNotInterested: ((ShelfItem) -> Unit)? = null,
-    notInterestedLabel: String = "",
+    recommendationMenuShelves: Set<String> = emptySet(),
+    onRecommendationMenu: ((ShelfItem, String) -> Unit)? = null,
 ) {
     if (pendingPersonalShelf != null && shelves.firstOrNull()?.title != RECENTS_TITLE) {
         item(key = "skeleton:personal") { ShelfSkeleton(title = pendingPersonalShelf) }
@@ -306,6 +304,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
         }
         item(key = shelf.title + index) {
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
+            val openRecommendationMenu = onRecommendationMenu
+                ?.takeIf { shelf.title in recommendationMenuShelves }
+                ?.let { openMenu -> { item: ShelfItem -> openMenu(item, shelf.title) } }
             // Listen again and Quick picks are lists on the web player, as
             // Recents is here: one pager for all three.
             if (shelf.layout == ShelfLayout.LIST ||
@@ -314,7 +315,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 RecentShelf(
                     shelf = shelf,
                     onItemClick = openItem,
-                    onItemLongPress = onItemLongPress,
+                    onItemLongPress = openRecommendationMenu ?: onItemLongPress,
                     currentSong = currentSong,
                     isPlaying = isPlaying,
                 )
@@ -322,11 +323,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 Shelf(
                     shelf = shelf,
                     onItemClick = openItem,
-                    onItemLongPress = onItemLongPress,
+                    onItemLongPress = openRecommendationMenu ?: onItemLongPress,
                     currentSong = currentSong,
                     isPlaying = isPlaying,
-                    onNotInterested = onNotInterested,
-                    notInterestedLabel = notInterestedLabel,
+                    onItemMenu = openRecommendationMenu,
                 )
             }
         }
@@ -712,8 +712,7 @@ internal fun Shelf(
     leadingCard: (@Composable () -> Unit)? = null,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
-    onNotInterested: ((ShelfItem) -> Unit)? = null,
-    notInterestedLabel: String = "",
+    onItemMenu: ((ShelfItem) -> Unit)? = null,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(shelf.title, shelf.subtitle)
@@ -742,10 +741,9 @@ internal fun Shelf(
                             isPlaying = isCurrentItem(item) && isPlaying,
                         )
                     }
-                    if (onNotInterested != null) {
-                        RecommendationMenu(
-                            label = notInterestedLabel,
-                            onDismissPick = { onNotInterested(item) },
+                    if (onItemMenu != null) {
+                        RecommendationMenuButton(
+                            onClick = { onItemMenu(item) },
                             modifier = Modifier.align(Alignment.TopEnd),
                         )
                     }
@@ -756,25 +754,19 @@ internal fun Shelf(
 }
 
 @Composable
-private fun RecommendationMenu(label: String, onDismissPick: () -> Unit, modifier: Modifier = Modifier) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        IconButton(onClick = { expanded = true }) {
+private fun RecommendationMenuButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(onClick = onClick, modifier = modifier.leftOutOfHeldPicture().menuAnchor()) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .background(Color.Black.copy(alpha = 0.52f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
-                contentDescription = label,
+                contentDescription = stringResource(Res.string.more),
                 tint = Color.White,
-                modifier = Modifier.background(Color.Black.copy(alpha = 0.56f), RoundedCornerShape(12.dp))
-                    .padding(4.dp),
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(label) },
-                onClick = {
-                    expanded = false
-                    onDismissPick()
-                },
+                modifier = Modifier.size(19.dp),
             )
         }
     }

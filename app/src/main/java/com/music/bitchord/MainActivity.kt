@@ -777,14 +777,17 @@ private fun BitChordApp(
      * growth, and the whole page was rendered again for it each time.
      */
     val pageBackdrop = rememberSnapshotBackdrop()
+    var homeSongMenuPick by remember { mutableStateOf<ShelfItem?>(null) }
     /** Holding a row anywhere but the player â€” the menu without the player's rows. */
-    val openSongMenu: (Song) -> Unit = { song ->
+    fun showSongMenu(song: Song, homePick: ShelfItem? = null) {
+        homeSongMenuPick = homePick
         menuFromPlayer = false
         menuFromQueue = false
         songMenuOrigin = LongPressOrigin.consume()
         songMenuAnchor = MenuAnchor.consume()
         songActions = song
     }
+    val openSongMenu: (Song) -> Unit = { showSongMenu(it) }
     // Whether the player's album/artist lookup (below, for the current track)
     // is still in flight â€” read by the long-press sheet so it can show a
     // loading row instead of the two just being absent while it waits.
@@ -821,13 +824,16 @@ private fun BitChordApp(
     /** Its entries as YouTube has them now â€” fetched fresh when the sheet opens. */
     var reorderEntries by remember { mutableStateOf<UiState<List<Song>>>(UiState.Loading) }
     var reorderSaving by remember { mutableStateOf(false) }
+    var homeBrowseMenuPick by remember { mutableStateOf<ShelfItem?>(null) }
     /** An album or playlist: lifted when it was a hold, else hung off the â‹¯ that was tapped. */
-    val openBrowseMenu: (BrowseTarget) -> Unit = { target ->
+    fun showBrowseMenu(target: BrowseTarget, homePick: ShelfItem? = null) {
+        homeBrowseMenuPick = homePick
         browseMenuOrigin = LongPressOrigin.consume()
         browseMenuAnchor = MenuAnchor.consume()
         browseRenameInSheet = false
         browseActions = target
     }
+    val openBrowseMenu: (BrowseTarget) -> Unit = { showBrowseMenu(it) }
     val autoplay by AppSettings.autoplay.collectAsStateWithLifecycle()
     val partyState by ListenTogether.state.collectAsStateWithLifecycle()
     // The same answer the playback service acts on, rather than a second one
@@ -902,6 +908,9 @@ private fun BitChordApp(
     val hideTopPicks by AppSettings.hideTopPicks.collectAsStateWithLifecycle()
     val hideHomeMoods by AppSettings.hideHomeMoods.collectAsStateWithLifecycle()
     val recommendationTitle = stringResource(R.string.home_more_like_you_play)
+    val homeAlbumsTitle = stringResource(R.string.home_albums_and_singles)
+    val homeMixesTitle = stringResource(R.string.home_song_mixes)
+    val homeVideosTitle = stringResource(R.string.home_music_videos)
     val showDiscover = homeState is UiState.Loading || (homeState as? UiState.Success)?.data?.isEmpty() == true
     val visibleHomeState = remember(homeState, homeBrowse, dismissedHomePicks, hideHomeVideos, hideRecents, hideTopPicks, recommendationTitle) {
         val loaded = homeState as? UiState.Success
@@ -2260,11 +2269,11 @@ private fun BitChordApp(
      * than a running order, and "add Radiohead to the queue" has no answer that
      * isn't a guess â€” so holding an artist card does nothing, as it did before.
      */
-    val onBrowseLongPress: (ShelfItem) -> Unit = { item ->
+    fun showShelfBrowseMenu(item: ShelfItem, homePick: ShelfItem? = null) {
         val id = item.browseId
         val type = id?.let { viewModel.browseTypeOf(it) }
         if (id != null && type != BrowseType.ARTIST) {
-            openBrowseMenu(
+            showBrowseMenu(
                 BrowseTarget(
                     browseId = id,
                     title = item.title,
@@ -2273,9 +2282,11 @@ private fun BitChordApp(
                     type = type ?: BrowseType.OTHER,
                     downloadId = downloadIdFor(id),
                 ),
+                homePick = homePick,
             )
         }
     }
+    val onBrowseLongPress: (ShelfItem) -> Unit = { showShelfBrowseMenu(it) }
 
     /**
      * The track a song card stands for, or null if the card is a collection.
@@ -3800,12 +3811,23 @@ private fun BitChordApp(
                                 showConnectFirst = showDiscover,
                                 pendingPersonalShelf = recommendationTitle.takeIf { homePersonalLoading && !hideTopPicks },
                                 pendingBrowseShelves = if (homeBrowseLoading) listOfNotNull(
-                                    stringResource(R.string.home_albums_and_singles),
-                                    stringResource(R.string.home_song_mixes),
-                                    stringResource(R.string.home_music_videos).takeUnless { hideHomeVideos },
+                                    homeAlbumsTitle,
+                                    homeMixesTitle,
+                                    homeVideosTitle.takeUnless { hideHomeVideos },
                                 ) else emptyList(),
-                                onNotInterested = viewModel::dismissHomePick,
-                                notInterestedLabel = stringResource(R.string.home_not_interested),
+                                recommendationMenuShelves = setOf(
+                                    recommendationTitle,
+                                    homeAlbumsTitle,
+                                    homeMixesTitle,
+                                    homeVideosTitle,
+                                ),
+                                onRecommendationMenu = { item, shelfTitle ->
+                                    if (shelfTitle == homeAlbumsTitle || shelfTitle == homeMixesTitle) {
+                                        showShelfBrowseMenu(item, homePick = item)
+                                    } else {
+                                        shelfSong(item)?.let { showSongMenu(it, homePick = item) }
+                                    }
+                                },
                                 onMoodClick = playMood.takeUnless { hideHomeMoods },
                                 onMoodsShowAll = { navigator.push(AppRoute.Moods) },
                                 // Nothing on Home is seen while the greeting covers it.
@@ -4971,6 +4993,12 @@ private fun BitChordApp(
                 fromQueue = fromQueue,
                 signedIn = signedIn,
                 likeStatus = likeStatusOf(song),
+                onNotInterested = homeSongMenuPick?.takeIf { !fromPlayer && it.videoId == song.videoId }?.let { item ->
+                    {
+                        songActions = null
+                        viewModel.dismissHomePick(item)
+                    }
+                },
                 onPlayNext = { playNext(song); songActions = null },
                 onAddToQueue = { addToQueue(song); songActions = null },
                 onStartRadio = { startRadio(song); songActions = null },
@@ -5639,6 +5667,12 @@ private fun BitChordApp(
                     browseMenuOrigin = null
                 },
                 startRenaming = browseRenameInSheet,
+                onNotInterested = homeBrowseMenuPick?.takeIf { it.browseId == target.browseId }?.let { item ->
+                    {
+                        browseActions = null
+                        viewModel.dismissHomePick(item)
+                    }
+                },
                 onPlayNext = act(playSongsNext),
                 onAddToQueue = act(addSongsToQueue),
                 onPlay = act { songs ->
