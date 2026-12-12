@@ -68,6 +68,8 @@ fun ExploreScreen(
     modifier: Modifier = Modifier,
     /** The big "Explore" heading; the desktop's pages carry none. */
     showTitle: Boolean = true,
+    browseShelves: List<HomeShelf> = emptyList(),
+    onBrowseItemClick: (ShelfItem, String) -> Unit = { _, _ -> },
 ) {
     PullToRefresh(
         refreshing = refreshing,
@@ -114,6 +116,9 @@ fun ExploreScreen(
                             MoodGenreRow(row = row, columns = columns, onCategoryClick = onCategoryClick)
                         }
                     }
+                }
+                items(browseShelves, key = { "browse:" + it.title }) { shelf ->
+                    Shelf(shelf, onItemClick = { onBrowseItemClick(it, shelf.title) })
                 }
             }
         }

@@ -1322,6 +1322,12 @@
     <string name="spotify_library_subtitle">Your Spotify playlists</string>
     <string name="onboarding_welcome">Welcome\nto AllCue</string>
     <string name="onboarding_welcome_body">Find a song, bring a playlist, or play music from your phone. Home learns from what you play in AllCue.</string>
+    <string name="home_discover">Discover</string>
+    <string name="home_not_interested">Not interested</string>
+    <string name="home_albums_and_singles">Albums and Singles</string>
+    <string name="home_song_mixes">Song Mixes</string>
+    <string name="home_music_videos">Music Videos</string>
+    <string name="home_more_like_you_play">More like what you play</string>
     <string name="onboarding_start_listening">Start listening</string>
     <string name="onboarding_import_playlist">Import a playlist</string>
     <string name="onboarding_skip">Skip</string>

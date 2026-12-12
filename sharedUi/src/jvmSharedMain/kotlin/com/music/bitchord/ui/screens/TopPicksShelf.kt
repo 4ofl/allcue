@@ -1558,10 +1558,14 @@ private fun spiral(path: Path, f: Frame) {
  * queue a Mood for You card starts.
  */
 @Composable
-internal fun FindYourMoodShelf(onClick: (TopPickMood, String) -> Unit, onShowAll: () -> Unit) {
+internal fun FindYourMoodShelf(
+    onClick: (TopPickMood, String) -> Unit,
+    onShowAll: () -> Unit,
+    title: String = stringResource(Res.string.find_your_mood),
+) {
     val rowState = rememberLazyListState()
     Column(Modifier.padding(bottom = 26.dp)) {
-        SectionHeader(stringResource(Res.string.find_your_mood), onShowAll = onShowAll)
+        SectionHeader(title, onShowAll = onShowAll)
         ShelfRow(
             contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
             horizontalArrangement = Arrangement.spacedBy(14.dp),

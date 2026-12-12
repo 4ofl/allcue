@@ -124,6 +124,9 @@ object ListeningStats {
 
     // ── Writing ─────────────────────────────────────────────────────────────
 
+    private val _localPlayRevision = MutableStateFlow(0)
+    val localPlayRevision: StateFlow<Int> = _localPlayRevision.asStateFlow()
+
     /**
      * Adds [playedMs] of [song] to the current month.
      *
@@ -238,7 +241,19 @@ object ListeningStats {
             val day = at.dayOfMonth
             bucket.days[day] = (bucket.days[day] ?: 0L) + playedMs
             dirty = true
+            if (countsAsPlay) _localPlayRevision.value++
         }
+    }
+
+    /** Most recent completed listens recorded on this device. */
+    suspend fun recentTracks(limit: Int): List<TrackEntry> = withContext(Dispatchers.IO) {
+        flushAndAwait()
+        months().asReversed().asSequence()
+            .flatMap { month -> read(month.toString())?.tracks.orEmpty()
+                .filter { it.plays > 0 }.sortedByDescending { it.last }.asSequence() }
+            .distinctBy(::mergeKey)
+            .take(limit)
+            .toList()
     }
 
     /**

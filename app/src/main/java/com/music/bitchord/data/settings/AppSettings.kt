@@ -521,6 +521,8 @@ object AppSettings {
 
     /** Home's Top Picks for You shelf. */
     val hideTopPicks = MutableStateFlow(false)
+    private val _dismissedHomePicks = MutableStateFlow<Set<String>>(emptySet())
+    val dismissedHomePicks = _dismissedHomePicks.asStateFlow()
 
     /** Home's Find Your Mood shelf. Explore's moods are a page the listener opened, so they stay. */
     val hideHomeMoods = MutableStateFlow(false)
@@ -1137,6 +1139,7 @@ object AppSettings {
         hideRecents.value = prefs.getBoolean(KEY_HIDE_RECENTS, false)
         hideHomeVideos.value = prefs.getBoolean(KEY_HIDE_HOME_VIDEOS, false)
         hideTopPicks.value = prefs.getBoolean(KEY_HIDE_TOP_PICKS, false)
+        _dismissedHomePicks.value = prefs.getStringSet(KEY_DISMISSED_HOME_PICKS, emptySet()).orEmpty().toSet()
         hideHomeMoods.value = prefs.getBoolean(KEY_HIDE_HOME_MOODS, false)
         squareVideoThumbnails.value = prefs.getBoolean(KEY_SQUARE_VIDEO_THUMBNAILS, false)
         VideoThumbnails.square = squareVideoThumbnails.value
@@ -1649,6 +1652,12 @@ object AppSettings {
     fun setHideHomeVideos(value: Boolean) {
         hideHomeVideos.value = value
         prefs.edit().putBoolean(KEY_HIDE_HOME_VIDEOS, value).apply()
+    }
+
+    fun dismissHomePick(id: String) {
+        val next = _dismissedHomePicks.value + id
+        _dismissedHomePicks.value = next
+        prefs.edit().putStringSet(KEY_DISMISSED_HOME_PICKS, next).apply()
     }
 
     fun setHideTopPicks(value: Boolean) {
@@ -2524,6 +2533,7 @@ object AppSettings {
     private const val KEY_HIDE_RECENTS = "hide_recents"
     private const val KEY_HIDE_HOME_VIDEOS = "hide_home_videos"
     private const val KEY_HIDE_TOP_PICKS = "hide_top_picks"
+    private const val KEY_DISMISSED_HOME_PICKS = "dismissed_home_picks"
     private const val KEY_HIDE_HOME_MOODS = "hide_home_moods"
     private const val KEY_SQUARE_VIDEO_THUMBNAILS = "square_video_thumbnails"
     private const val KEY_SMART_VERSION_ALIGNMENT = "smart_version_alignment"

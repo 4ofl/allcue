@@ -158,6 +158,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.isUnresolvedSpotify
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.withoutVideos
+import com.music.bitchord.ui.homeFeedbackId
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.EntityType
 import com.music.bitchord.data.model.SearchHistoryEntity
@@ -640,11 +641,6 @@ private fun BitChordApp(
     // app in the background or Now Playing pulled up over the page.
     val appForeground = com.music.bitchord.ui.rememberIsForeground()
     val artworkMotion = appForeground && !showNowPlaying
-    // Top Picks turns over each hour; coming back to the app after a
-    // turn-over is an open too.
-    LaunchedEffect(appForeground) {
-        if (appForeground) viewModel.refreshTopPicksIfStale()
-    }
     val miniPull = remember(playerSheet) {
         object : MiniPlayerPull {
             private var pulling = false
@@ -897,26 +893,30 @@ private fun BitChordApp(
     )
 
     val homeState by viewModel.home.collectAsStateWithLifecycle()
+    val homeBrowse by viewModel.homeBrowse.collectAsStateWithLifecycle()
+    val dismissedHomePicks by AppSettings.dismissedHomePicks.collectAsStateWithLifecycle()
     val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
     val hideHomeVideos by AppSettings.hideHomeVideos.collectAsStateWithLifecycle()
     val hideTopPicks by AppSettings.hideTopPicks.collectAsStateWithLifecycle()
     val hideHomeMoods by AppSettings.hideHomeMoods.collectAsStateWithLifecycle()
-    // Only what Home draws: Top Picks reads the unfiltered feed from the view model.
-    val visibleHomeState = remember(homeState, hideHomeVideos, hideRecents) {
+    val recommendationTitle = stringResource(R.string.home_more_like_you_play)
+    val showDiscover = (homeState as? UiState.Success)?.data?.isEmpty() == true
+    val visibleHomeState = remember(homeState, homeBrowse, dismissedHomePicks, hideHomeVideos, hideRecents, hideTopPicks, recommendationTitle) {
         val loaded = homeState as? UiState.Success
-        if (loaded != null && (hideHomeVideos || hideRecents)) {
-            var shelves = loaded.data
+        if (loaded != null) {
+            var shelves = loaded.data.mapNotNull { shelf ->
+                if (shelf.title == YtMusicRepository.RECENT_TITLE) shelf
+                else shelf.copy(items = shelf.items.filterNot { it.homeFeedbackId() in dismissedHomePicks })
+                    .takeIf { it.items.isNotEmpty() }
+            } + homeBrowse
             if (hideRecents) shelves = shelves.filterNot { it.title == YtMusicRepository.RECENT_TITLE }
+            if (hideTopPicks) shelves = shelves.filterNot { it.title == recommendationTitle }
             if (hideHomeVideos) shelves = shelves.withoutVideos()
             UiState.Success(shelves)
         } else {
             homeState
         }
     }
-    val homeLoadingMore by viewModel.homeLoadingMore.collectAsStateWithLifecycle()
-    val homeRecentlyPlayedLoading by viewModel.homeRecentlyPlayedLoading.collectAsStateWithLifecycle()
-    val topPicks by viewModel.topPicks.collectAsStateWithLifecycle()
-    val topPicksLoading by viewModel.topPicksLoading.collectAsStateWithLifecycle()
 
     // The top bar's icon is the quiet, always-there nudge; this is the
     // once-per-launch popup version of the same news. `updateDialogShown`
@@ -942,6 +942,7 @@ private fun BitChordApp(
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val exploreState by viewModel.explore.collectAsStateWithLifecycle()
+    val exploreBrowse by viewModel.exploreBrowse.collectAsStateWithLifecycle()
     val mixesState by viewModel.mixes.collectAsStateWithLifecycle()
     val selectedMoodGenre by viewModel.selectedMoodGenre.collectAsStateWithLifecycle()
     val moodGenreShelves by viewModel.moodGenreShelves.collectAsStateWithLifecycle()
@@ -1324,12 +1325,8 @@ private fun BitChordApp(
         selectedTab == TAB_RADIO -> MainViewModel.Feed.MIXES
         else -> null
     }
-    // The lead shelf is listening history, so opening Home after playing
-    // something is exactly when it needs re-fetching.
     LaunchedEffect(currentFeed) {
-        if (currentFeed == MainViewModel.Feed.HOME) viewModel.onHomeShown()
-        // Likewise for Library: a playlist created or a song liked since it
-        // was last fetched is a change to exactly this page.
+        // A playlist created or a song liked since Library was last fetched changes this page.
         if (currentFeed == MainViewModel.Feed.LIBRARY) viewModel.onLibraryShown()
     }
     // Keyed on the account too: the mixes are one listener's, and a sign-in
@@ -1868,11 +1865,7 @@ private fun BitChordApp(
      * built with.
      */
     val playMood: (TopPickMood, String) -> Unit = { mood, title ->
-        val hints = topPicks?.firstOrNull { it.kind == TopPickKind.MOOD }?.hints
-        openTopPick(
-            if (hints != null) TopPicks.moodStation(mood, hints) else TopPicks.moodStation(mood),
-            title,
-        )
+        openTopPick(TopPicks.moodStation(mood), title)
     }
     val addToQueue: (Song) -> Unit = { song ->
         scope.launch {
@@ -2294,9 +2287,11 @@ private fun BitChordApp(
             Song(
                 videoId = videoId,
                 title = item.title,
-                artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                artist = if (videoId.startsWith("content://") || videoId.startsWith("file://")) item.subtitle
+                else InnertubeParser.artistFromSubtitle(item.subtitle),
                 thumbnailUrl = item.thumbnailUrl,
                 isVideo = item.isVideo,
+                localUri = videoId.takeIf { it.startsWith("content://") || it.startsWith("file://") },
             )
         }
     }
@@ -3798,14 +3793,11 @@ private fun BitChordApp(
                                     homePull.distanceFraction > 0f || MainViewModel.Feed.HOME in refreshing
                                 },
                                 contentPadding = listPadding,
-                                onLoadMore = viewModel::loadMoreHome,
-                                loadingMore = homeLoadingMore,
-                                recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents,
-                                topPicks = topPicks,
-                                topPicksLoading = topPicksLoading,
-                                listenerName = account?.name,
-                                // Neither shelf is drawn without its callback.
-                                onTopPickClick = openTopPick.takeUnless { hideTopPicks },
+                                discoverTitle = stringResource(R.string.home_discover).takeIf { showDiscover },
+                                onDiscover = { selectedTab = TAB_EXPLORE },
+                                showConnectFirst = showDiscover || homeState is UiState.Loading,
+                                onNotInterested = viewModel::dismissHomePick,
+                                notInterestedLabel = stringResource(R.string.home_not_interested),
                                 onMoodClick = playMood.takeUnless { hideHomeMoods },
                                 onMoodsShowAll = { navigator.push(AppRoute.Moods) },
                                 // Nothing on Home is seen while the greeting covers it.
@@ -3866,6 +3858,17 @@ private fun BitChordApp(
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
                                 pullState = explorePull,
                                 contentPadding = listPadding,
+                                browseShelves = exploreBrowse,
+                                onBrowseItemClick = { item, shelfTitle ->
+                                    val song = shelfSong(item)
+                                    if (song != null) {
+                                        playRadio(song, QueueSource(shelfTitle, PlaybackSourceType.EXPLORE))
+                                    } else {
+                                        item.browseId?.let { browseId ->
+                                            viewModel.openDetail(browseId, item.title, item.subtitle, item.thumbnailUrl)
+                                        }
+                                    }
+                                },
                             )
                             TAB_SEARCH -> SearchScreen(
                                 query = query,

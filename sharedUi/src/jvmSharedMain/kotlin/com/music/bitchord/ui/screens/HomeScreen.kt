@@ -36,6 +36,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
@@ -44,6 +47,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -151,6 +156,11 @@ fun HomeScreen(
     /** Whether the Top Picks and mood artwork may animate — see [LocalArtworkMotion]. */
     artworkMotion: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
+    discoverTitle: String? = null,
+    onDiscover: (() -> Unit)? = null,
+    showConnectFirst: Boolean = false,
+    onNotInterested: ((ShelfItem) -> Unit)? = null,
+    notInterestedLabel: String = "",
 ) {
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -174,7 +184,7 @@ fun HomeScreen(
             contentPadding = contentPadding,
             overscrollEffect = overscrollEffect,
         ) {
-            if (!signedIn && signedOutAction != null) {
+            if ((onDiscover == null || showConnectFirst) && !signedIn && signedOutAction != null) {
                 item(key = "signed-out-action") {
                     signedOutAction(LocalArtworkMotion.current && !listState.isScrollInProgress)
                 }
@@ -203,19 +213,38 @@ fun HomeScreen(
                     MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                 }
                 is UiState.Success -> {
+                    if (discoverTitle != null && onDiscover != null) {
+                        item(key = "discover") {
+                            if (onMoodClick != null) {
+                                FindYourMoodShelf(onMoodClick, onDiscover, title = discoverTitle)
+                            } else {
+                                SectionHeader(discoverTitle, onShowAll = onDiscover)
+                            }
+                        }
+                    }
                     if (recentlyPlayedLoading) {
                         recentlyPlayedSkeleton()
                     }
                     itemsIndexedShelves(
                         shelves = state.data,
-                        onMoodClick = onMoodClick,
+                        onMoodClick = onMoodClick.takeIf { onDiscover == null },
+                        onNotInterested = onNotInterested,
+                        notInterestedLabel = notInterestedLabel,
                         onMoodsShowAll = onMoodsShowAll,
                         onItemClick = onItemClick,
                         onItemLongPress = onItemLongPress,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
                     )
+                    if (onDiscover != null && discoverTitle == null && onMoodClick != null) {
+                        item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
+                    }
                     if (loadingMore) feedMoreSkeleton()
+                }
+            }
+            if (onDiscover != null && !showConnectFirst && !signedIn && signedOutAction != null) {
+                item(key = "signed-out-action") {
+                    signedOutAction(LocalArtworkMotion.current && !listState.isScrollInProgress)
                 }
             }
         }
@@ -253,6 +282,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     isPlaying: Boolean,
     onMoodClick: ((TopPickMood, String) -> Unit)? = null,
     onMoodsShowAll: () -> Unit = {},
+    onNotInterested: ((ShelfItem) -> Unit)? = null,
+    notInterestedLabel: String = "",
 ) {
     shelves.forEachIndexed { index, shelf ->
         // Find Your Mood follows the lead shelf, as on Apple Music's Home.
@@ -280,6 +311,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     onItemLongPress = onItemLongPress,
                     currentSong = currentSong,
                     isPlaying = isPlaying,
+                    onNotInterested = onNotInterested,
+                    notInterestedLabel = notInterestedLabel,
                 )
             }
         }
@@ -662,6 +695,8 @@ internal fun Shelf(
     leadingCard: (@Composable () -> Unit)? = null,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
+    onNotInterested: ((ShelfItem) -> Unit)? = null,
+    notInterestedLabel: String = "",
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(shelf.title, shelf.subtitle)
@@ -672,24 +707,58 @@ internal fun Shelf(
         ) {
             leadingCard?.let { card -> item(key = "leading") { card() } }
             items(shelf.items) { item ->
-                if (shelf.layout == ShelfLayout.VIDEO) {
-                    VideoShelfCard(
-                        item = item,
-                        onClick = { onItemClick(item) },
-                        onLongPress = onItemLongPress?.let { { it(item) } },
-                        isCurrent = isCurrentItem(item),
-                        isPlaying = isCurrentItem(item) && isPlaying,
-                    )
-                } else {
-                    ShelfCard(
-                        item = item,
-                        onClick = { onItemClick(item) },
-                        onLongPress = onItemLongPress?.let { { it(item) } },
-                        isCurrent = isCurrentItem(item),
-                        isPlaying = isCurrentItem(item) && isPlaying,
-                    )
+                Box {
+                    if (shelf.layout == ShelfLayout.VIDEO) {
+                        VideoShelfCard(
+                            item = item,
+                            onClick = { onItemClick(item) },
+                            onLongPress = onItemLongPress?.let { { it(item) } },
+                            isCurrent = isCurrentItem(item),
+                            isPlaying = isCurrentItem(item) && isPlaying,
+                        )
+                    } else {
+                        ShelfCard(
+                            item = item,
+                            onClick = { onItemClick(item) },
+                            onLongPress = onItemLongPress?.let { { it(item) } },
+                            isCurrent = isCurrentItem(item),
+                            isPlaying = isCurrentItem(item) && isPlaying,
+                        )
+                    }
+                    if (onNotInterested != null) {
+                        RecommendationMenu(
+                            label = notInterestedLabel,
+                            onDismissPick = { onNotInterested(item) },
+                            modifier = Modifier.align(Alignment.TopEnd),
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RecommendationMenu(label: String, onDismissPick: () -> Unit, modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = label,
+                tint = Color.White,
+                modifier = Modifier.background(Color.Black.copy(alpha = 0.56f), RoundedCornerShape(12.dp))
+                    .padding(4.dp),
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(label) },
+                onClick = {
+                    expanded = false
+                    onDismissPick()
+                },
+            )
         }
     }
 }

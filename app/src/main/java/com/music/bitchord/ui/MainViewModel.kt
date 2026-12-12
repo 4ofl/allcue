@@ -21,16 +21,9 @@ import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
-import com.music.bitchord.data.TopPicks
-import com.music.bitchord.data.AppleArtistPhotos
-import com.music.bitchord.data.model.ArtistRef
-import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.stats.ListeningStats
-import com.music.bitchord.data.stats.ReplayPeriod
 import android.util.Log
-import java.io.File
 import java.time.LocalDate
-import java.time.LocalDateTime
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlin.coroutines.cancellation.CancellationException
@@ -47,7 +40,6 @@ import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.navigation.AppNavigator
 import com.music.bitchord.data.innertube.Innertube
-import com.music.bitchord.data.innertube.PlaybackTracker
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.auth.CapturedSession
 import com.music.bitchord.auth.WebSessionMode
@@ -66,6 +58,7 @@ import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
+import com.music.bitchord.data.model.ShelfLayout
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.KeyedMix
 import com.music.bitchord.data.model.Song
@@ -121,7 +114,6 @@ import com.music.bitchord.data.LocalGroup
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.matchesSearch
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -139,49 +131,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _home = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
     val home: StateFlow<UiState<List<HomeShelf>>> = _home.asStateFlow()
 
-    /**
-     * Token for the next page of Home shelves; null once there's nothing
-     * more. Declared here rather than by [loadMoreHome] because [init] calls
-     * [loadHome] synchronously up to its first suspension point — a property
-     * declared after [init] would still be null when that runs.
-     */
-    private var homeContinuation: String? = null
-
-    /** Titles already on screen, so a later page can't repeat a shelf. */
-    private val homeSeenTitles = mutableSetOf<String>()
-
-    private val _homeLoadingMore = MutableStateFlow(false)
-
-    /**
-     * Requests still filling out the first Play page. The core feed and each
-     * supplement browse run in parallel and publish as they land, so the list
-     * goes Success while several shelves are still on the wire — counted here
-     * so the feed can say more is coming instead of just ending mid-load.
-     */
-    private val _homePendingShelves = MutableStateFlow(0)
-
-    /** True whenever shelves are still due at the end of the feed, from either source. */
-    val homeLoadingMore: StateFlow<Boolean> =
-        combine(_homeLoadingMore, _homePendingShelves) { paging, pending -> paging || pending > 0 }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    private val _homeRecentlyPlayedLoading = MutableStateFlow(false)
-    val homeRecentlyPlayedLoading: StateFlow<Boolean> = _homeRecentlyPlayedLoading.asStateFlow()
-    private val homeLoadGeneration = AtomicLong(0L)
-
-    /**
-     * Home's "Top Picks for You" row: null until built, empty if there was
-     * nothing to build it from. Declared ahead of [init] for the same reason
-     * as [homeContinuation] — [loadHome] reaches it synchronously.
-     */
-    private val _topPicks = MutableStateFlow<List<TopPick>?>(null)
-    val topPicks: StateFlow<List<TopPick>?> = _topPicks.asStateFlow()
-    private val _topPicksLoading = MutableStateFlow(false)
-    val topPicksLoading: StateFlow<Boolean> = _topPicksLoading.asStateFlow()
-    private var topPicksJob: Job? = null
+    private var homeJob: Job? = null
+    private var recommendationArtists = emptyList<Pair<String, String?>>()
+    private var recommendations: HomeShelf? = null
 
     private val _explore = MutableStateFlow<UiState<List<MoodGenreSection>>>(UiState.Loading)
     val explore: StateFlow<UiState<List<MoodGenreSection>>> = _explore.asStateFlow()
+    private val _exploreBrowse = MutableStateFlow<List<HomeShelf>>(emptyList())
+    val exploreBrowse: StateFlow<List<HomeShelf>> = _exploreBrowse.asStateFlow()
+    private val _homeBrowse = MutableStateFlow<List<HomeShelf>>(emptyList())
+    val homeBrowse: StateFlow<List<HomeShelf>> = _homeBrowse.asStateFlow()
+    private var musicShelvesJob: Job? = null
+    private var homeCandidates = emptyList<HomeShelf>()
+    private var homeGenreById = emptyMap<String, String>()
+    private var homeRecentArtists = emptyList<String>()
+    private var musicShelvesListener: String? = null
 
     /** The signed-in "Mixed for you" cards: My Mixes, Supermix, the mood mixes. */
     private val _mixes = MutableStateFlow<UiState<List<KeyedMix>>>(UiState.Loading)
@@ -1802,8 +1766,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Resume or roll back an account switch that died mid-flight.
         recoverPendingAccountTransition()
         viewModelScope.launch {
-            // drop(1): the current value is just the count so far, not a play.
-            PlaybackTracker.registeredPlays.drop(1).collect { homeStale = true }
+            ListeningStats.localPlayRevision.drop(1).collect { loadHome() }
         }
         viewModelScope.launch {
             BoundedContextRequests.snapshot.collect { snapshot ->
@@ -1847,42 +1810,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // downloaded it — see AppUpdateChecker.clearCache.
             AppUpdateChecker.clearCache(getApplication())
             AppUpdateChecker.check()
-        }
-    }
-
-    /**
-     * Whether a play has been registered since the home feed was last fetched.
-     *
-     * The feed leads with listening history, so it's out of date the moment a
-     * track starts — but re-fetching there would rearrange the page under
-     * whoever is reading it, and the tab is usually in the background anyway.
-     * It's re-fetched when the tab is next opened instead.
-     */
-    private var homeStale = false
-
-    /** Call when the home tab becomes visible. */
-    fun onHomeShown() {
-        if (!homeStale) return
-        homeStale = false
-        // A first load already in flight will pick the new play up by itself.
-        if (_home.value is UiState.Success) refreshHomeRecents()
-    }
-
-    /**
-     * Re-fetches only the Recents shelf, swapping it in place. The rest of
-     * Home stays exactly as it was, so a shelf someone was eyeing doesn't
-     * vanish because a track started playing.
-     */
-    private fun refreshHomeRecents() {
-        if (!_signedIn.value) return
-        val identity = listenerKey()
-        val generation = homeLoadGeneration.get()
-        viewModelScope.launch {
-            YtMusicRepository.homeRecentlyPlayed().onSuccess { shelf ->
-                // A full load that started meanwhile fetches Recents itself.
-                if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
-                shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
-            }
         }
     }
 
@@ -1940,7 +1867,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _refreshing.value = _refreshing.value + feed
         viewModelScope.launch {
             when (feed) {
-                Feed.HOME -> refreshHome(identity)
+                Feed.HOME -> coroutineScope {
+                    val browse = refreshMusicShelves(force = true)
+                    loadHome(forceRecommendations = true).join()
+                    browse?.join()
+                }
                 Feed.EXPLORE -> fetchExplore()
                 Feed.LIBRARY -> fetchLibrary(identity)
                 Feed.MIXES -> fetchMixes(identity)
@@ -1952,7 +1883,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadExplore() {
         exploreRequested = true
         _explore.value = UiState.Loading
-        viewModelScope.launch { fetchExplore() }
+        viewModelScope.launch { fetchExplore(refreshShelves = false) }
     }
 
     private var exploreRequested = false
@@ -1993,7 +1924,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (identity == listenerKey()) _mixes.value = state
     }
 
-    private suspend fun fetchExplore() {
+    private suspend fun fetchExplore(refreshShelves: Boolean = true) {
+        val browse = refreshMusicShelves(force = refreshShelves)
         val state = YtMusicRepository.moodAndGenres().fold(
             onSuccess = { sections ->
                 if (sections.isEmpty()) {
@@ -2006,6 +1938,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         _explore.value = state
         (state as? UiState.Success)?.data?.let(::loadMoodGenreArtwork)
+        browse?.join()
     }
 
     /**
@@ -2065,225 +1998,134 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadHome() {
-        val identity = listenerKey()
-        val generation = homeLoadGeneration.incrementAndGet()
-        _home.value = UiState.Loading
-        homeContinuation = null
-        homeSeenTitles.clear()
-        _homeLoadingMore.value = false
-        _homeRecentlyPlayedLoading.value = _signedIn.value
-        // The core feed plus one browse per supplement. Recently played is left
-        // out: it has its own skeleton at the head of the page rather than the
-        // one at the tail.
-        _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
-        loadTopPicks(identity, rebuild = false)
-        viewModelScope.launch {
-            launch {
-                try {
-                    YtMusicRepository.home()
-                        .onSuccess { feed ->
-                            if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
-                            homeContinuation = feed.continuation
-                            publishHomeShelves(feed.shelves)
-                        }
-                        .onFailure { failure ->
-                            if (isCurrentHomeLoad(identity, generation) && _home.value !is UiState.Success) {
-                                _home.value = UiState.Error(failure.friendly())
-                            }
-                        }
-                } finally {
-                    homeShelfRequestSettled(identity, generation)
+        refreshMusicShelves()
+        loadHome(forceRecommendations = false)
+    }
+
+    private fun refreshMusicShelves(force: Boolean = false): Job? {
+        val listener = listenerKey()
+        if (musicShelvesListener == listener) {
+            if (musicShelvesJob?.isActive == true) return musicShelvesJob
+            if (!force && (_homeBrowse.value.isNotEmpty() || _exploreBrowse.value.isNotEmpty())) return null
+        } else {
+            homeCandidates = emptyList()
+            homeGenreById = emptyMap()
+            _homeBrowse.value = emptyList()
+            _exploreBrowse.value = emptyList()
+        }
+        musicShelvesJob?.cancel()
+        musicShelvesListener = listener
+        return viewModelScope.launch {
+            val (home, explore) = coroutineScope {
+                val homePage = async { YtMusicRepository.home().getOrNull()?.shelves.orEmpty() }
+                val supplements = YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.map { id ->
+                    async { YtMusicRepository.homeSupplement(id).getOrNull().orEmpty() }
                 }
+                homePage.await() to supplements.flatMap { it.await() }
             }
-            if (_signedIn.value) {
-                launch {
-                    YtMusicRepository.homeRecentlyPlayed()
-                        .onSuccess { shelf ->
-                            if (isCurrentHomeLoad(identity, generation)) {
-                                _homeRecentlyPlayedLoading.value = false
-                                shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
-                            }
+            if (listener != listenerKey() || home.isEmpty() && explore.isEmpty()) return@launch
+            // Include the Home page's charts in Explore even if the Explore endpoint omitted them.
+            _exploreBrowse.value = (home.filter { it.isChartShelf() } + explore)
+                .distinctBy { it.title.lowercase() }.withoutRepeatsOf(emptyList())
+            val genreShelves = withTimeoutOrNull(6_000L) { loadHomeGenreShelves() }.orEmpty()
+            if (listener != listenerKey()) return@launch
+            homeCandidates = genreShelves.flatMap { it.second } + explore + home
+            homeGenreById = buildMap {
+                genreShelves.forEach { (genre, shelves) ->
+                    shelves.filterNot { it.isChartShelf() }.forEach { shelf ->
+                        shelf.items.forEach { item ->
+                            item.homeFeedbackId()?.let { id -> if (id !in this) put(id, genre) }
                         }
-                        .onFailure {
-                            if (isCurrentHomeLoad(identity, generation)) _homeRecentlyPlayedLoading.value = false
-                        }
-                }
-            }
-            YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
-                launch {
-                    try {
-                        YtMusicRepository.homeSupplement(browseId).onSuccess { shelves ->
-                            if (isCurrentHomeLoad(identity, generation)) publishHomeShelves(shelves)
-                        }
-                    } finally {
-                        homeShelfRequestSettled(identity, generation)
                     }
                 }
             }
-        }
+            publishHomeBrowse()
+        }.also { musicShelvesJob = it }
     }
 
-    /**
-     * Puts the Top Picks row on screen. A row lasts one hour of the clock —
-     * 3:00 to 4:00, not sixty minutes from whenever it was first built — and
-     * the first open in a new hour builds the next one. Until that's ready the
-     * last row stays up, so Home never waits on it; within the hour an open
-     * makes no requests for it at all. [rebuild] builds one regardless.
-     */
-    private fun loadTopPicks(identity: String?, rebuild: Boolean) {
-        topPicksJob?.cancel()
-        val file = File(getApplication<Application>().filesDir, TOP_PICKS_FILE)
-        val slot = topPicksSlot()
-        topPicksJob = viewModelScope.launch {
-            val stored = withContext(Dispatchers.IO) {
-                runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()?.let(TopPicks::decode)
-            }?.takeIf { it.listener == identity && it.picks.isNotEmpty() }
-            stored?.let { AppleArtistPhotos.seed(it.photos) }
-            if (stored != null) {
-                _topPicks.value = stored.picks
-                topPicksSlotShown = stored.day
-            } else if (!rebuild) {
-                _topPicks.value = null
-            }
-            if (!rebuild && stored?.day == slot) {
-                _topPicksLoading.value = false
-                return@launch
-            }
-            _topPicksLoading.value = _topPicks.value == null
-            val picks = buildTopPicks()?.takeIf { it.isNotEmpty() }
-            if (identity != listenerKey()) return@launch
-            _topPicksLoading.value = false
-            if (picks == null) {
-                if (_topPicks.value == null) _topPicks.value = emptyList()
-                return@launch
-            }
-            _topPicks.value = picks
-            topPicksSlotShown = slot
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    file.writeText(TopPicks.encode(TopPicks.Stored(identity, slot, picks, AppleArtistPhotos.snapshot())))
+    private suspend fun loadHomeGenreShelves(): List<Pair<String, List<HomeShelf>>> = coroutineScope {
+        val options = YtMusicRepository.moodAndGenres().getOrNull().orEmpty().flatMap { it.items }
+        val genres = listOf("Pop", "Rock", "Hip-Hop", "R&B & Soul", "Dance & Electronic")
+        genres.mapNotNull { genre -> options.firstOrNull { it.title.equals(genre, ignoreCase = true) } }
+            .take(4).map { genre ->
+                async {
+                    genre.title to YtMusicRepository.moodGenreShelves(genre.browseId, genre.params)
+                        .getOrNull().orEmpty()
                 }
-            }
-        }
+            }.map { it.await() }
     }
 
-    /** The hour the row on screen was built in, e.g. `2026-10-21T15`. */
-    private var topPicksSlotShown: String? = null
-
-    /**
-     * Called when the app comes back to the foreground: if the clock has
-     * crossed into a new hour since the row on screen was built, build the
-     * next one. A no-op otherwise, and while one is building.
-     */
-    fun refreshTopPicksIfStale() {
-        if (topPicksJob?.isActive == true) return
-        if (topPicksSlotShown == null || topPicksSlotShown == topPicksSlot()) return
-        loadTopPicks(listenerKey(), rebuild = false)
-    }
-
-    /** Which hour of the clock [now] falls in: the date and the hour, 00 to 23. */
-    private fun topPicksSlot(now: LocalDateTime = LocalDateTime.now()): String =
-        "${now.toLocalDate()}T%02d".format(now.hour)
-
-    private suspend fun buildTopPicks(): List<TopPick>? {
-        // Home's first page may already hold the account's mixes; give it a
-        // moment to land so the builder reads them off it instead of asking.
-        val shelves = withTimeoutOrNull(8_000L) { _home.first { it !is UiState.Loading } }
-            .let { (it as? UiState.Success)?.data.orEmpty() }
-        return try {
-            TopPicks.build(shelves, localTaste())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w("BitChord", "topPicks failed: ${e.message}")
-            null
-        }
-    }
-
-    /** This app's own Replay chart for the month — Top Picks' second opinion, and all it has signed out. */
-    private suspend fun localTaste(): TopPicks.LocalTaste {
-        val month = runCatching { ListeningStats.summary(ReplayPeriod.THIS_MONTH) }.getOrNull()
-            ?: return TopPicks.LocalTaste()
-        return TopPicks.LocalTaste(
-            artists = month.artists.take(10).map { ArtistRef(name = it.title, browseId = it.browseId) },
-            songs = month.songs.take(5).map { it.song },
-            genres = month.genres.take(3).map { it.title },
+    private fun publishHomeBrowse() {
+        _homeBrowse.value = homeMusicShelves(
+            shelves = homeCandidates,
+            albumsTitle = text(R.string.home_albums_and_singles),
+            mixesTitle = text(R.string.home_song_mixes),
+            videosTitle = text(R.string.home_music_videos),
+            recentArtists = homeRecentArtists,
+            genreById = homeGenreById,
+            dismissed = AppSettings.dismissedHomePicks.value,
         )
     }
 
-    /**
-     * One of the parallel first-page requests has finished. Ignored once a newer
-     * load has taken over, which has already reset the count for its own fan-out.
-     */
-    private fun homeShelfRequestSettled(identity: String?, generation: Long) {
-        if (!isCurrentHomeLoad(identity, generation)) return
-        _homePendingShelves.value = (_homePendingShelves.value - 1).coerceAtLeast(0)
+    fun dismissHomePick(item: ShelfItem) {
+        val id = item.homeFeedbackId() ?: return
+        AppSettings.dismissHomePick(id)
+        publishHomeBrowse()
     }
 
-    private fun isCurrentHomeLoad(identity: String?, generation: Long) =
-        identity == listenerKey() && generation == homeLoadGeneration.get()
-
-    private fun publishHomeShelves(shelves: List<HomeShelf>, prepend: Boolean = false) {
-        val existing = (_home.value as? UiState.Success)?.data.orEmpty()
-        if (prepend) {
-            // YouTube's core home can also contain a stale "Recently played"
-            // shelf. The dedicated history endpoint wins and replaces it.
-            val replacing = shelves.map { it.title.lowercase(Locale.ROOT) }.toSet()
-            homeSeenTitles.addAll(replacing)
-            _home.value = UiState.Success(shelves + existing.filterNot {
-                it.title.lowercase(Locale.ROOT) in replacing
-            })
-            return
-        }
-        val added = shelves.withoutRepeatsOf(existing)
-            .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
-        if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
-    }
-
-    /** Refreshes the core feed without blanking the current Play page first. */
-    private suspend fun refreshHome(identity: String?) = coroutineScope {
-        val recent = if (_signedIn.value) async { YtMusicRepository.homeRecentlyPlayed() } else null
-        // Top Picks keeps to its hour; a pull refreshes the feed, not the
-        // picks, unless the hour has already turned over.
-        if (topPicksJob?.isActive != true) loadTopPicks(identity, rebuild = false)
-        YtMusicRepository.home().onSuccess { feed ->
-            if (identity != listenerKey()) return@onSuccess
-            homeContinuation = feed.continuation
-            homeSeenTitles.clear()
-            val shelves = feed.shelves.withoutRepeatsOf(emptyList())
-                .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
-            if (shelves.isNotEmpty()) _home.value = UiState.Success(shelves)
-        }
-        recent?.await()?.onSuccess { shelf ->
-            if (identity == listenerKey()) shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
-        }
-    }
-
-    /**
-     * Called as the Home list nears its end. A no-op while a page is already
-     * in flight, once the feed is exhausted, or before the first page has
-     * loaded — [homeContinuation] covers all three by construction.
-     */
-    fun loadMoreHome() {
-        val token = homeContinuation ?: return
-        if (_homeLoadingMore.value) return
-        val identity = listenerKey()
-        _homeLoadingMore.value = true
-        viewModelScope.launch {
-            YtMusicRepository.moreHome(token).onSuccess { feed ->
-                if (identity == listenerKey()) {
-                    val existing = (_home.value as? UiState.Success)?.data ?: emptyList()
-                    val added = feed.shelves.withoutRepeatsOf(existing)
-                        .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
-                    // A page with nothing new signals the feed has looped back on
-                    // itself rather than run dry with a token still attached —
-                    // treat it the same as exhausted so scrolling can't spin here.
-                    homeContinuation = feed.continuation.takeIf { added.isNotEmpty() }
-                    if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
-                }
+    private fun loadHome(forceRecommendations: Boolean): Job {
+        homeJob?.cancel()
+        return viewModelScope.launch {
+            val recent = ListeningStats.recentTracks(limit = 24)
+            homeRecentArtists = recent.map { it.artist }.takeIf { recent.size >= 3 }.orEmpty()
+            publishHomeBrowse()
+            if (recent.size < 3) {
+                _home.value = UiState.Success(emptyList())
+                return@launch
             }
-            if (identity == listenerKey()) _homeLoadingMore.value = false
-        }
+
+            val recents = HomeShelf(
+                title = YtMusicRepository.RECENT_TITLE,
+                items = recent.map { track ->
+                    ShelfItem(track.title, track.artist, track.art, track.id, browseId = null)
+                },
+                layout = ShelfLayout.LIST,
+            )
+            val artists = recent.asSequence()
+                .filter { it.artist.isNotBlank() && !it.artist.equals("Various Artists", ignoreCase = true) }
+                .map { it.artist to it.artistId?.takeIf { id -> id.startsWith("UC") } }
+                .distinctBy { (name, id) -> id ?: name.lowercase() }
+                .take(3).toList()
+            if (artists != recommendationArtists) {
+                recommendationArtists = artists
+                recommendations = null
+            }
+            val heard = recent.mapTo(mutableSetOf()) { it.id }
+            val cached = recommendations?.let { shelf ->
+                shelf.copy(items = shelf.items.filterNot { it.videoId in heard }).takeIf { it.items.isNotEmpty() }
+            }
+            _home.value = UiState.Success(listOfNotNull(recents, cached))
+            if (!forceRecommendations && cached != null) return@launch
+            if (artists.isEmpty()) return@launch
+            val picks = coroutineScope {
+                artists.map { (name, knownId) ->
+                    async {
+                        val id = knownId ?: YtMusicRepository.search(name, SearchFilter.ARTISTS).getOrNull()
+                            ?.filterIsInstance<SearchResult.Browse>()
+                            ?.firstOrNull { it.item.title.equals(name, ignoreCase = true) && it.item.browseId.startsWith("UC") }
+                            ?.item?.browseId
+                        id?.let { YtMusicRepository.artistLanding(it).getOrNull()?.songs }.orEmpty()
+                    }
+                }.flatMap { page -> page.await().filterNot { it.videoId in heard || it.isVideo }.take(6) }
+            }.distinctBy { it.videoId }
+            if (picks.isNotEmpty()) {
+                recommendations = HomeShelf(
+                    title = text(R.string.home_more_like_you_play),
+                    items = picks.map { ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, browseId = null) },
+                )
+                _home.value = UiState.Success(listOfNotNull(recents, recommendations))
+            }
+        }.also { homeJob = it }
     }
 
     fun loadLibrary() {
@@ -2951,7 +2793,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         /** Today's Top Picks row, kept so the next launch paints it before any request. */
-        private const val TOP_PICKS_FILE = "top_picks_v4.json"
 
         /** Per-addon budget for the Addons search tab; a slow addon is left out, not waited on. */
         private const val ADDON_SEARCH_TIMEOUT_MS = 12_000L
