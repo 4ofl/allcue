@@ -948,6 +948,7 @@ fun DiscordDialogHost(
                 message = stringResource(R.string.status_dialog_message),
                 options = DiscordPresenceStatus.entries,
                 selected = statusOf(current),
+                confirmSelection = true,
                 label = { copy.getValue(it).first },
                 detail = { copy.getValue(it).second },
                 onSelect = {
