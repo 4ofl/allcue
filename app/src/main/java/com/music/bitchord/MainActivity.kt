@@ -6211,6 +6211,7 @@ private fun BitChordApp(
                         FieldConfig(
                             initial = AppSettings.webdavUrl.value,
                             placeholder = stringResource(R.string.webdav_server_url_hint),
+                            label = stringResource(R.string.webdav_server_url),
                             keyboardType = KeyboardType.Uri,
                         ),
                         FieldConfig(
@@ -6253,15 +6254,18 @@ private fun BitChordApp(
                         FieldConfig(
                             initial = AppSettings.smbHost.value,
                             placeholder = stringResource(R.string.smb_server_hint),
+                            label = stringResource(R.string.smb_host_label),
                             keyboardType = KeyboardType.Uri,
                         ),
                         FieldConfig(
                             initial = AppSettings.smbShare.value,
                             placeholder = stringResource(R.string.smb_share_hint),
+                            label = stringResource(R.string.smb_share_label),
                         ),
                         FieldConfig(
                             initial = AppSettings.smbBasePath.value,
                             placeholder = stringResource(R.string.smb_folder_hint),
+                            label = stringResource(R.string.folder),
                         ),
                         FieldConfig(
                             initial = AppSettings.smbUsername.value,

@@ -66,7 +66,12 @@ fun IosSwitch(
     @Suppress("UNUSED_PARAMETER") thumbContent: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
     @Suppress("UNUSED_PARAMETER") colors: SwitchColors? = null,
+    compact: Boolean = false,
 ) {
+    val trackWidth = if (compact) 38.dp else 64.dp
+    val trackHeight = if (compact) 22.dp else 28.dp
+    val thumbWidth = if (compact) 18.dp else 40.dp
+    val thumbHeight = trackHeight - ThumbPadding * 2
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -115,7 +120,7 @@ fun IosSwitch(
                     Modifier
                 },
             )
-            .size(TrackWidth, TrackHeight)
+            .size(trackWidth, trackHeight)
             .clip(CircleShape)
             .background(track),
         contentAlignment = Alignment.CenterStart,
@@ -123,7 +128,7 @@ fun IosSwitch(
         Box(
             Modifier
                 .graphicsLayer {
-                    val travel = (TrackWidth - ThumbWidth - ThumbPadding * 2).toPx()
+                    val travel = (trackWidth - thumbWidth - ThumbPadding * 2).toPx()
                     val x = ThumbPadding.toPx() + travel * position
                     translationX = if (ltr) x else -x
                     // Grows from the edge it is leaving, so the stretch reads
@@ -131,15 +136,11 @@ fun IosSwitch(
                     transformOrigin = TransformOrigin(if (checked == ltr) 1f else 0f, 0.5f)
                     scaleX = stretch
                 }
-                .size(ThumbWidth, ThumbHeight)
+                .size(thumbWidth, thumbHeight)
                 .shadow(2.dp, CircleShape)
                 .background(Color.White, CircleShape),
         )
     }
 }
 
-private val TrackWidth = 64.dp
-private val TrackHeight = 28.dp
-private val ThumbWidth = 40.dp
-private val ThumbHeight = 24.dp
 private val ThumbPadding = 2.dp

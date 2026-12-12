@@ -1563,7 +1563,7 @@
     <string name="lastfm_direct_connect">Use your own Last.fm API credentials</string>
     <string name="lastfm_direct_connect_subtitle">Sign in directly with your Last.fm account.</string>
     <string name="lastfm_api_key_label">API key</string>
-    <string name="lastfm_api_secret_label">API secret</string>
+    <string name="lastfm_api_secret_label">Shared secret</string>
     <string name="lastfm_direct_login_description">Enter a matching Last.fm API key and shared secret, plus your Last.fm username and password.</string>
     <string name="spotify_repair_count">Review unmatched tracks (%1$d)</string>
     <string name="spotify_repair_title">Unmatched tracks</string>
@@ -1599,4 +1599,14 @@
     <string name="listen_together_guest_name_required">Enter a nickname or connect YouTube to listen together.</string>
     <string name="listen_together_identity_unavailable">Could not create your party identity. Try again.</string>
     <string name="listen_together_youtube_listener">YouTube listener</string>
+    <string name="lastfm_api_credentials">API credentials</string>
+    <string name="lastfm_api_credentials_required">API key and shared secret required</string>
+    <string name="alert_expanded">Expanded</string>
+    <string name="alert_collapsed">Collapsed</string>
+    <string name="spotify_import_options">Import options</string>
+    <string name="spotify_import_link_label">Playlist link</string>
+    <string name="webdav_file_exists">File already on server</string>
+    <string name="smb_host_label">Host</string>
+    <string name="smb_share_label">Share name</string>
+    <string name="addon_url_label">Add-on URL</string>
 </resources>

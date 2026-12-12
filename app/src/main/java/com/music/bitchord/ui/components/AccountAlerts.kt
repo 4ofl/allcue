@@ -3,6 +3,13 @@ package com.music.bitchord.ui.components
 import com.music.bitchord.R
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -13,7 +20,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +29,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,6 +49,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -56,11 +72,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 
-/**
- * Same UIAlertController shape as [UpdateAvailableDialog] — frosted card,
- * hairline rules, full-width stacked actions — but with a text field for the
- * one bit of input this alert needs.
- */
+/** The masked ListenBrainz token editor. */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 fun ListenBrainzTokenAlert(
@@ -70,38 +82,29 @@ fun ListenBrainzTokenAlert(
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val hadToken = remember { tokenInput.isNotBlank() }
+    val canSave = tokenInput.isNotBlank() || hadToken
     AlertScaffold(hazeState = hazeState, onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 19.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        CompactAlertBody(
+            title = stringResource(R.string.listenbrainz_token),
+            message = stringResource(R.string.listenbrainz_token_description),
         ) {
-            Text(
-                text = stringResource(R.string.listenbrainz_token),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = stringResource(R.string.listenbrainz_token_description),
-                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            PillTextField(
+            CompactAlertField(
+                label = stringResource(R.string.api_token),
                 value = tokenInput,
                 onValueChange = onTokenInputChange,
-                placeholder = stringResource(R.string.api_token),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onSave() }),
+                isPassword = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (canSave) onSave() }),
             )
         }
-        AlertRule()
-        AlertAction(label = stringResource(R.string.save), emphasised = true, onClick = onSave)
-        AlertRule()
-        AlertAction(label = stringResource(R.string.cancel), emphasised = false, onClick = onDismiss)
+        CompactAlertActions(
+            secondaryLabel = stringResource(R.string.cancel),
+            onSecondary = onDismiss,
+            primaryLabel = stringResource(R.string.save),
+            onPrimary = onSave,
+            primaryEnabled = canSave,
+        )
     }
 }
 
@@ -123,85 +126,71 @@ fun LastfmLoginAlert(
     onSignIn: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val canSubmit = !loading &&
-        usernameInput.isNotBlank() &&
-        passwordInput.isNotBlank() &&
-        (!showApiCredentials || (apiKeyInput.isNotBlank() && apiSecretInput.isNotBlank()))
+    var credentialsExpanded by remember { mutableStateOf(false) }
+    val missingCredentials = showApiCredentials && (apiKeyInput.isBlank() || apiSecretInput.isBlank())
+    val canSubmit = !loading && usernameInput.isNotBlank() && passwordInput.isNotBlank()
+    fun submit() {
+        if (!canSubmit) return
+        if (missingCredentials) credentialsExpanded = true else onSignIn()
+    }
+
     AlertScaffold(hazeState = hazeState, onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 19.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        CompactAlertBody(
+            title = stringResource(R.string.lastfm_login),
+            message = error ?: stringResource(R.string.lastfm_login_description),
+            messageColor = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         ) {
-            Text(
-                text = stringResource(R.string.lastfm_login),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = error ?: stringResource(
-                    if (showApiCredentials) R.string.lastfm_direct_login_description
-                    else R.string.lastfm_login_description,
-                ),
-                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            if (showApiCredentials) {
-                PillTextField(
-                    value = apiKeyInput,
-                    onValueChange = onApiKeyInputChange,
-                    placeholder = stringResource(R.string.lastfm_api_key_label),
-                    enabled = !loading,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                )
-                Spacer(Modifier.height(8.dp))
-                PillTextField(
-                    value = apiSecretInput,
-                    onValueChange = onApiSecretInputChange,
-                    placeholder = stringResource(R.string.lastfm_api_secret_label),
-                    enabled = !loading,
-                    isPassword = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            PillTextField(
+            CompactAlertField(
+                label = stringResource(R.string.username),
                 value = usernameInput,
                 onValueChange = onUsernameInputChange,
-                placeholder = stringResource(R.string.username),
                 enabled = !loading,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             )
-            Spacer(Modifier.height(8.dp))
-            PillTextField(
+            CompactAlertField(
+                label = stringResource(R.string.password),
                 value = passwordInput,
                 onValueChange = onPasswordInputChange,
-                placeholder = stringResource(R.string.password),
                 enabled = !loading,
                 isPassword = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = { if (canSubmit) onSignIn() },
-                ),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
             )
+            if (showApiCredentials) {
+                CompactAlertDisclosure(
+                    label = stringResource(R.string.lastfm_api_credentials),
+                    detail = if (missingCredentials) stringResource(R.string.lastfm_api_credentials_required) else null,
+                    expanded = credentialsExpanded,
+                    enabled = !loading,
+                    onToggle = { credentialsExpanded = !credentialsExpanded },
+                )
+                if (credentialsExpanded) {
+                    CompactAlertField(
+                        label = stringResource(R.string.lastfm_api_key_label),
+                        value = apiKeyInput,
+                        onValueChange = onApiKeyInputChange,
+                        enabled = !loading,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    )
+                    CompactAlertField(
+                        label = stringResource(R.string.lastfm_api_secret_label),
+                        value = apiSecretInput,
+                        onValueChange = onApiSecretInputChange,
+                        enabled = !loading,
+                        isPassword = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                    )
+                }
+            }
         }
-        AlertRule()
-        AlertAction(
-            label = if (loading) stringResource(R.string.signing_in) else stringResource(R.string.sign_in),
-            emphasised = true,
-            onClick = onSignIn,
-            enabled = canSubmit,
-        )
-        AlertRule()
-        AlertAction(
-            label = stringResource(R.string.cancel),
-            emphasised = false,
-            onClick = onDismiss,
-            enabled = !loading,
+        CompactAlertActions(
+            secondaryLabel = stringResource(R.string.cancel),
+            onSecondary = onDismiss,
+            primaryLabel = stringResource(if (loading) R.string.signing_in else R.string.sign_in),
+            onPrimary = ::submit,
+            primaryEnabled = canSubmit,
+            secondaryEnabled = !loading,
         )
     }
 }
@@ -217,49 +206,30 @@ fun DiscordTokenAlert(
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val canSave = !loading && tokenInput.isNotBlank()
     AlertScaffold(hazeState = hazeState, onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 19.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        CompactAlertBody(
+            title = stringResource(R.string.discord_token),
+            message = error ?: stringResource(R.string.discord_token_description),
+            messageColor = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         ) {
-            Text(
-                text = stringResource(R.string.discord_token),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = error ?: stringResource(R.string.discord_token_description),
-                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            PillTextField(
+            CompactAlertField(
+                label = stringResource(R.string.token),
                 value = tokenInput,
                 onValueChange = onTokenInputChange,
-                placeholder = stringResource(R.string.token),
                 enabled = !loading,
                 isPassword = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (tokenInput.isNotBlank()) onSave() }),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (canSave) onSave() }),
             )
         }
-        AlertRule()
-        AlertAction(
-            label = if (loading) stringResource(R.string.checking) else stringResource(R.string.save),
-            emphasised = true,
-            onClick = onSave,
-            enabled = !loading && tokenInput.isNotBlank(),
-        )
-        AlertRule()
-        AlertAction(
-            label = stringResource(R.string.cancel),
-            emphasised = false,
-            onClick = onDismiss,
-            enabled = !loading,
+        CompactAlertActions(
+            secondaryLabel = stringResource(R.string.cancel),
+            onSecondary = onDismiss,
+            primaryLabel = stringResource(if (loading) R.string.checking else R.string.save),
+            onPrimary = onSave,
+            primaryEnabled = canSave,
+            secondaryEnabled = !loading,
         )
     }
 }
@@ -287,46 +257,32 @@ fun TextValueAlert(
     onRemove: (() -> Unit)? = null,
 ) {
     AlertScaffold(hazeState = hazeState, onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 19.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = message,
-                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            PillTextField(
+        CompactAlertBody(title = title, message = message) {
+            CompactAlertField(
+                label = title,
+                showLabel = false,
                 value = value,
                 onValueChange = onValueChange,
-                placeholder = placeholder,
+                placeholder = placeholder.takeUnless { it.equals(title, ignoreCase = true) }.orEmpty(),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onSave() }),
+                keyboardActions = KeyboardActions(onDone = { if (saveEnabled) onSave() }),
             )
+            if (onRemove != null) {
+                CompactAlertButton(
+                    label = stringResource(R.string.remove),
+                    onClick = onRemove,
+                    destructive = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
-        AlertRule()
-        AlertAction(
-            label = stringResource(R.string.save),
-            emphasised = true,
-            onClick = onSave,
-            enabled = saveEnabled,
+        CompactAlertActions(
+            secondaryLabel = stringResource(R.string.cancel),
+            onSecondary = onDismiss,
+            primaryLabel = stringResource(R.string.save),
+            onPrimary = onSave,
+            primaryEnabled = saveEnabled,
         )
-        if (onRemove != null) {
-            AlertRule()
-            AlertAction(label = stringResource(R.string.remove), emphasised = false, onClick = onRemove)
-        }
-        AlertRule()
-        AlertAction(label = stringResource(R.string.cancel), emphasised = false, onClick = onDismiss)
     }
 }
 
@@ -342,14 +298,10 @@ data class EditorField(
     val placeholder: String,
     val keyboardType: KeyboardType = KeyboardType.Text,
     val isPassword: Boolean = false,
+    val label: String = placeholder,
 )
 
-/**
- * The shape every server editor in this app shares: a centered title, the
- * last test result in place of the description, the fields, then Test above
- * Save above Cancel — plus an optional destructive row between Save and
- * Cancel for an entry that can also be removed.
- */
+/** Shared editor for server addresses, connection tests, and saved sources. */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 fun ServerEditorAlert(
@@ -370,81 +322,55 @@ fun ServerEditorAlert(
     onRemove: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    val canAct = canSubmit && !testing
     AlertScaffold(hazeState = hazeState, onDismiss = { if (!testing) onDismiss() }) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 19.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = status ?: description,
-                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                color = when {
-                    status == null -> MaterialTheme.colorScheme.onSurface
-                    statusIsGood -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.error
-                },
-                textAlign = TextAlign.Center,
-            )
+        CompactAlertBody(title = title, message = description) {
             fields.forEachIndexed { index, field ->
-                if (index > 0) Spacer(Modifier.height(8.dp))
-                PillTextField(
+                CompactAlertField(
+                    label = field.label,
                     value = field.value,
                     onValueChange = field.onChange,
-                    placeholder = field.placeholder,
+                    placeholder = field.placeholder.takeUnless { it == field.label }.orEmpty(),
                     enabled = !testing,
                     isPassword = field.isPassword,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = field.keyboardType,
                         imeAction = if (index == fields.lastIndex) ImeAction.Done else ImeAction.Next,
                     ),
-                    keyboardActions = KeyboardActions(
-                        onDone = { if (canSubmit && !testing) onSave() },
-                    ),
+                    keyboardActions = KeyboardActions(onDone = { if (canAct) onSave() }),
+                )
+            }
+            CompactAlertButton(
+                label = stringResource(if (testing) R.string.testing else R.string.test),
+                onClick = onTest,
+                enabled = canAct,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (status != null) {
+                Text(
+                    text = status,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (statusIsGood) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
+            }
+            if (onRemove != null && removeLabel != null) {
+                CompactAlertButton(
+                    label = removeLabel,
+                    onClick = onRemove,
+                    enabled = !testing,
+                    destructive = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
-        AlertRule()
-        // Above Save rather than beside it: an address is worth checking before
-        // it is stored, and a row of three cramped buttons is what the Material
-        // dialog did badly.
-        AlertAction(
-            label = if (testing) stringResource(R.string.testing) else stringResource(R.string.test),
-            emphasised = false,
-            onClick = onTest,
-            enabled = canSubmit && !testing,
-        )
-        AlertRule()
-        AlertAction(
-            label = stringResource(R.string.save),
-            emphasised = true,
-            onClick = onSave,
-            enabled = canSubmit && !testing,
-        )
-        if (onRemove != null && removeLabel != null) {
-            AlertRule()
-            AlertAction(
-                label = removeLabel,
-                emphasised = false,
-                destructive = true,
-                onClick = onRemove,
-                enabled = !testing,
-            )
-        }
-        AlertRule()
-        AlertAction(
-            label = stringResource(R.string.cancel),
-            emphasised = false,
-            onClick = onDismiss,
-            enabled = !testing,
+        CompactAlertActions(
+            secondaryLabel = stringResource(R.string.cancel),
+            onSecondary = onDismiss,
+            primaryLabel = stringResource(R.string.save),
+            onPrimary = onSave,
+            primaryEnabled = canAct,
+            secondaryEnabled = !testing,
         )
     }
 }
@@ -458,6 +384,7 @@ data class FieldConfig(
     val placeholder: String,
     val keyboardType: KeyboardType = KeyboardType.Text,
     val isPassword: Boolean = false,
+    val label: String = placeholder,
 )
 
 /**
@@ -502,6 +429,7 @@ fun ServerEditorHost(
                 placeholder = field.placeholder,
                 keyboardType = field.keyboardType,
                 isPassword = field.isPassword,
+                label = field.label,
             )
         },
         status = status,
@@ -549,10 +477,8 @@ fun ServerEditorHost(
  * perfectly good published name.
  *
  * [status] is the one thing here that no other alert in the file needs:
- * testing an address has *three* outcomes rather than the usual two, and "it
- * answered, but not with something this app can use" is the one worth reading
- * — so a result replaces the description in place, coloured by [statusIsGood],
- * the way the account screens surface a failed sign-in.
+ * The result appears below Test and distinguishes a valid source from an
+ * address that responds without offering a usable add-on.
  */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
@@ -582,6 +508,7 @@ fun AddonEditorAlert(
      */
     removeLabel: String? = null,
     onDismiss: () -> Unit,
+    urlLabel: String? = null,
 ) {
     ServerEditorAlert(
         hazeState = hazeState,
@@ -593,6 +520,7 @@ fun AddonEditorAlert(
                 onChange = onUrlChange,
                 placeholder = urlPlaceholder,
                 keyboardType = KeyboardType.Uri,
+                label = urlLabel ?: stringResource(R.string.webdav_server_url),
             ),
         ),
         status = status,
@@ -630,51 +558,43 @@ fun WebDavConflictAlert(
     onDismiss: () -> Unit,
 ) {
     AlertScaffold(hazeState = hazeState, onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 19.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = stringResource(R.string.webdav_conflict_title, fileName),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
+        CompactAlertBody(title = stringResource(R.string.webdav_file_exists), message = fileName) {
+            if (showApplyToAll) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = ACTION_HEIGHT)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        .toggleable(value = applyToAll, role = Role.Switch, onValueChange = onApplyToAllChange)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.webdav_apply_to_all),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    IosSwitch(checked = applyToAll, onCheckedChange = null, compact = true)
+                }
+            }
+            CompactAlertButton(
+                label = stringResource(R.string.webdav_keep_both),
+                onClick = onKeepBoth,
+                primary = true,
+                modifier = Modifier.fillMaxWidth(),
             )
-            Text(
-                text = stringResource(R.string.webdav_conflict_message),
-                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
+            CompactAlertButton(
+                label = stringResource(R.string.webdav_overwrite),
+                onClick = onOverwrite,
+                destructive = true,
+                modifier = Modifier.fillMaxWidth(),
             )
-        }
-        AlertRule()
-        AlertAction(
-            label = stringResource(R.string.webdav_keep_both),
-            emphasised = true,
-            onClick = onKeepBoth,
-        )
-        AlertRule()
-        AlertAction(
-            label = stringResource(R.string.webdav_overwrite),
-            emphasised = false,
-            onClick = onOverwrite,
-        )
-        AlertRule()
-        AlertAction(
-            label = stringResource(R.string.webdav_skip),
-            emphasised = false,
-            onClick = onSkip,
-        )
-        if (showApplyToAll) {
-            AlertRule()
-            ChoiceRow(
-                label = stringResource(R.string.webdav_apply_to_all),
-                detail = null,
-                checked = applyToAll,
-                onClick = { onApplyToAllChange(!applyToAll) },
+            CompactAlertButton(
+                label = stringResource(R.string.webdav_skip),
+                onClick = onSkip,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -696,30 +616,13 @@ fun ConfirmationAlert(
     onDismiss: () -> Unit,
 ) {
     AlertScaffold(hazeState = hazeState, onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 19.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = description,
-                modifier = Modifier.padding(top = 4.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-        }
-        AlertRule()
-        AlertAction(label = confirmLabel, emphasised = true, onClick = onConfirm)
-        AlertRule()
-        AlertAction(label = stringResource(R.string.cancel), emphasised = false, onClick = onDismiss)
+        CompactAlertBody(title = title, message = description)
+        CompactAlertActions(
+            secondaryLabel = stringResource(R.string.cancel),
+            onSecondary = onDismiss,
+            primaryLabel = confirmLabel,
+            onPrimary = onConfirm,
+        )
     }
 }
 
@@ -770,39 +673,12 @@ private fun InfoAlertFrame(
     frosted: Boolean,
 ) {
     AlertScaffold(hazeState = hazeState, onDismiss = onDismiss, frosted = frosted) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 19.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = description,
-                modifier = Modifier.padding(top = 4.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-        }
-        AlertRule()
-        AlertAction(label = stringResource(android.R.string.ok), emphasised = true, onClick = onDismiss)
+        CompactAlertBody(title = title, message = description)
+        CompactAlertActions(primaryLabel = stringResource(android.R.string.ok), onPrimary = onDismiss)
     }
 }
 
-/**
- * Single-select list, ticked like [LyricsSourcesDialog] rather than with radio
- * buttons — same reasoning: a column of Material radios would be the one
- * Material thing left on an otherwise Apple-shaped alert.
- *
- * Picking commits immediately and closes, so there is no Save action to reach
- * for; Cancel is the only one, and it's the dismiss.
- */
+/** A single-select list with a trailing checkmark and optional explicit confirmation. */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 fun <T> ChoiceAlert(
@@ -815,41 +691,39 @@ fun <T> ChoiceAlert(
     detail: (T) -> String? = { null },
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
+    confirmSelection: Boolean = false,
 ) {
+    var pending by remember(selected) { mutableStateOf(selected) }
     AlertScaffold(hazeState = hazeState, onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 19.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            if (message != null) {
-                Text(
-                    text = message,
-                    modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
+        CompactAlertBody(title = title, message = message) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                    .selectableGroup(),
+            ) {
+                options.forEachIndexed { index, option ->
+                    if (index > 0) AlertRule(Modifier.padding(horizontal = 12.dp))
+                    ChoiceRow(
+                        label = label(option),
+                        detail = detail(option),
+                        checked = option == pending,
+                        onClick = { if (confirmSelection) pending = option else onSelect(option) },
+                    )
+                }
             }
         }
-        options.forEach { option ->
-            AlertRule()
-            ChoiceRow(
-                label = label(option),
-                detail = detail(option),
-                checked = option == selected,
-                onClick = { onSelect(option) },
+        if (confirmSelection) {
+            CompactAlertActions(
+                secondaryLabel = stringResource(R.string.cancel),
+                onSecondary = onDismiss,
+                primaryLabel = stringResource(R.string.done),
+                onPrimary = { onSelect(pending) },
             )
+        } else {
+            CompactAlertActions(primaryLabel = stringResource(R.string.cancel), onPrimary = onDismiss)
         }
-        AlertRule()
-        AlertAction(label = stringResource(R.string.cancel), emphasised = false, onClick = onDismiss)
     }
 }
 
@@ -870,12 +744,13 @@ private fun ChoiceRow(
             .background(
                 if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent,
             )
-            .clickable(
+            .selectable(
+                selected = checked,
                 indication = null,
                 interactionSource = interactionSource,
                 onClick = onClick,
             )
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -896,7 +771,7 @@ private fun ChoiceRow(
         if (checked) {
             Icon(
                 imageVector = Icons.Rounded.Check,
-                contentDescription = stringResource(R.string.selected),
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(19.dp),
             )
@@ -904,7 +779,180 @@ private fun ChoiceRow(
     }
 }
 
-/** The scrim + frosted card frame shared by every UIAlertController-style dialog. */
+@Composable
+internal fun CompactAlertBody(
+    title: String,
+    message: String? = null,
+    messageColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = title,
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (!message.isNullOrBlank()) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                    color = messageColor,
+                )
+            }
+        }
+        content()
+    }
+}
+
+@Composable
+internal fun CompactAlertField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String = "",
+    showLabel: Boolean = true,
+    enabled: Boolean = true,
+    isPassword: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (showLabel) {
+            Text(
+                text = label,
+                modifier = Modifier.clearAndSetSemantics {},
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        PillTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = label },
+            enabled = enabled,
+            isPassword = isPassword,
+            container = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+        )
+    }
+}
+
+@Composable
+internal fun CompactAlertDisclosure(
+    label: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    detail: String? = null,
+    enabled: Boolean = true,
+) {
+    val state = stringResource(if (expanded) R.string.alert_expanded else R.string.alert_collapsed)
+    Column {
+        AlertRule()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = ACTION_HEIGHT)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(enabled = enabled, role = Role.Button, onClick = onToggle)
+                .semantics { stateDescription = state }
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                if (detail != null) {
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CompactAlertActions(
+    primaryLabel: String,
+    onPrimary: () -> Unit,
+    primaryEnabled: Boolean = true,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
+    secondaryEnabled: Boolean = true,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (secondaryLabel != null && onSecondary != null) {
+            CompactAlertButton(
+                label = secondaryLabel,
+                onClick = onSecondary,
+                enabled = secondaryEnabled,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        CompactAlertButton(
+            label = primaryLabel,
+            onClick = onPrimary,
+            primary = true,
+            enabled = primaryEnabled,
+            modifier = Modifier.weight(if (secondaryLabel == null) 1f else 1.35f),
+        )
+    }
+}
+
+@Composable
+internal fun CompactAlertButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    primary: Boolean = false,
+    destructive: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val background = if (primary && enabled) colors.primary else colors.onSurface.copy(alpha = 0.08f)
+    val foreground = when {
+        !enabled -> colors.onSurface.copy(alpha = 0.38f)
+        destructive -> colors.error
+        primary -> colors.onPrimary
+        else -> colors.onSurface
+    }
+    Box(
+        modifier = modifier
+            .heightIn(min = ACTION_HEIGHT)
+            .clip(RoundedCornerShape(22.dp))
+            .background(background)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = foreground,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+private val COMPACT_ALERT_WIDTH = 304.dp
+private val COMPACT_ALERT_CORNER = 24.dp
+
+/** The scrim and frosted card shared by the compact alerts. */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 internal fun AlertScaffold(
@@ -919,22 +967,24 @@ internal fun AlertScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(ALERT_CORNER)
+    val shape = RoundedCornerShape(COMPACT_ALERT_CORNER)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(SCRIM_COLOR)
+            .imePadding()
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
                 onClick = onDismiss,
-            ),
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .width(ALERT_WIDTH)
+                .width(COMPACT_ALERT_WIDTH)
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur || !frosted) {
@@ -950,7 +1000,8 @@ internal fun AlertScaffold(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
                     onClick = {},
-                ),
+                )
+                .verticalScroll(rememberScrollState()),
             content = content,
         )
     }

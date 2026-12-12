@@ -1100,6 +1100,7 @@ internal fun SourceEditorAlert(
         // would report "Connected" over a URL nobody has tried.
         onUrlChange = { baseUrl = it; status = null },
         urlPlaceholder = "https://my-addon.example.com",
+        urlLabel = stringResource(R.string.addon_url_label),
         status = status,
         statusIsGood = statusIsGood,
         testing = busy,
