@@ -2048,6 +2048,7 @@ fun NowPlayingScreen(
     // sleeve), the landscape one is carried and scaled onto it (see
     // [landscapeDockPose]).
     val dock = LocalPlayerDock.current
+    val deckReveal = LocalPlayerDeckReveal.current
     if (dock != null) {
         // Attached on first placement below rather than here: until then the
         // sheet's window may not have drawn anything, and the mini player's
@@ -4559,7 +4560,7 @@ fun NowPlayingScreen(
                     ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.onSizeChanged { size ->
+                        modifier = (deckReveal?.let { reveal -> Modifier.graphicsLayer { alpha = reveal() } } ?: Modifier).onSizeChanged { size ->
                             if (spotifyCanvasPresentation) {
                                 val measuredHeight = with(density) { size.height.toDp() }
                                 if (measuredHeight != spotifyCanvasDeckHeight) {

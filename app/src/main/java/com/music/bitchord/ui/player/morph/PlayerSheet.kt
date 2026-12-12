@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
+import com.music.bitchord.ui.player.LocalPlayerDeckReveal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -146,7 +148,7 @@ private fun smoothFade(progress: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
-private fun fullPlayerAlpha(phase: Float): Float = smoothFade((phase - 0.02f) / 0.27f)
+private fun fullPlayerAlpha(phase: Float): Float = smoothFade((phase - 0.10f) / 0.36f)
 
 internal val PlayerDockTravel = 10.dp
 
@@ -302,7 +304,18 @@ internal fun PlayerSheetHost(
                     }
                 },
         ) {
-            content()
+            val deckReveal = remember(sheet, reduceMotion) {
+                {
+                    val phase = sheet.fraction
+                    val playerAlpha = fullPlayerAlpha(phase)
+                    // The outer player already applies playerAlpha. Offset only the deck's fade.
+                    if (reduceMotion || playerAlpha == 0f) 1f
+                    else smoothFade((phase - 0.20f) / 0.36f) / playerAlpha
+                }
+            }
+            CompositionLocalProvider(LocalPlayerDeckReveal provides deckReveal) {
+                content()
+            }
         }
     }
 }

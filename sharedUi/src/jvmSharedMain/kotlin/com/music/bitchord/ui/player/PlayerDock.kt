@@ -145,3 +145,6 @@ internal fun fullBleedDockRect(expanded: Rect, mini: Rect, openFraction: Float):
 
 /** The [PlayerDock] around the player, if its host has a mini player to dock into. */
 val LocalPlayerDock = staticCompositionLocalOf<PlayerDock?> { null }
+
+/** Additional opacity for controls during a host's transition into Now Playing. */
+val LocalPlayerDeckReveal = staticCompositionLocalOf<(() -> Float)?> { null }
