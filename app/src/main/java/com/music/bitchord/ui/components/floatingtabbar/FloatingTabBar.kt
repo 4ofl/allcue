@@ -82,6 +82,7 @@ import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.player.morph.PlayerDockTravel
 import com.music.bitchord.ui.player.morph.playerDockHandoff
 import kotlin.math.roundToInt
 
@@ -132,7 +133,7 @@ fun FloatingTabBar(
     val expansion = { scrollConnection.expansionProgress }
     val dockTransition = Modifier.graphicsLayer {
         val blend = playerDockHandoff(playerSheetProgress())
-        translationY = 10.dp.toPx() * blend
+        translationY = PlayerDockTravel.toPx() * blend
         alpha = 1f - blend
     }
     val shape = RoundedCornerShape(100)

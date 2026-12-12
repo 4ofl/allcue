@@ -148,6 +148,8 @@ private fun smoothFade(progress: Float): Float {
 
 private fun fullPlayerAlpha(phase: Float): Float = smoothFade((phase - 0.02f) / 0.27f)
 
+internal val PlayerDockTravel = 10.dp
+
 internal fun playerDockHandoff(phase: Float): Float = smoothFade((phase - 0.02f) / 0.30f)
 
 private const val MINI_GLASS_RETURN = 0.32f
@@ -247,11 +249,13 @@ internal fun PlayerSheetHost(
                         drawRect(plate, frame.topLeft, frame.size, alpha = smoothFade(phase / 0.10f))
                         this@onDrawWithContent.drawContent()
                     }
-                    if (glassAlpha > 0f) {
+                    val dockHandoff = playerDockHandoff(phase)
+                    if (dockHandoff < 1f) {
                         sheet.miniForeground?.let { foreground ->
-                            foreground.alpha = glassAlpha
+                            foreground.alpha = 1f - dockHandoff
                             val offset = pill.topLeft + sheet.foregroundOffset
-                            translate(offset.x, offset.y) { drawLayer(foreground) }
+                            val drop = PlayerDockTravel.toPx() * dockHandoff
+                            translate(offset.x, offset.y + drop) { drawLayer(foreground) }
                         }
                     }
                     drawRoundRect(
