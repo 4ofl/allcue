@@ -157,12 +157,14 @@ fun LibraryScreen(
                     )
                 }
             }
-            connectedPlaylistShelf?.let { shelf ->
-                item(key = "connected-playlists") { shelf() }
+            fun placeConnectedPlaylists() {
+                connectedPlaylistShelf?.let { shelf ->
+                    item(key = "connected-playlists") { shelf() }
+                }
             }
             // Playlist actions are available even when the account library could not load.
             val showEmptyPlaylists = !signedIn || when (state) {
-                is UiState.Loading -> false
+                is UiState.Loading -> connectedPlaylistShelf != null
                 is UiState.Error -> true
                 is UiState.Success -> state.data.shelves.none { it.title == PLAYLISTS }
             }
@@ -178,6 +180,7 @@ fun LibraryScreen(
                         onShowAll = { onShowAll(emptyPlaylists) },
                     )
                 }
+                placeConnectedPlaylists()
             }
             if (!signedIn) return@LazyColumn
             when (state) {
@@ -209,6 +212,7 @@ fun LibraryScreen(
                                 )
                             }
                         }
+                        if (shelf.title == PLAYLISTS) placeConnectedPlaylists()
                     }
                 }
             }
