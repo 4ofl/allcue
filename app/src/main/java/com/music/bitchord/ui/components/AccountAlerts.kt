@@ -3,6 +3,7 @@ package com.music.bitchord.ui.components
 import com.music.bitchord.R
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -59,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -950,7 +952,7 @@ internal fun CompactAlertButton(
 }
 
 private val COMPACT_ALERT_WIDTH = 304.dp
-private val COMPACT_ALERT_CORNER = 24.dp
+private val COMPACT_ALERT_SHAPE = RoundedCornerShape(28.dp)
 
 /** The scrim and frosted card shared by the compact alerts. */
 @OptIn(ExperimentalHazeMaterialsApi::class)
@@ -967,7 +969,23 @@ internal fun AlertScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(COMPACT_ALERT_CORNER)
+    val useGlass = frosted && !reduceDynamicBlur && LocalLiquidGlassEnabled.current && isGlassSupported()
+    val surface = MaterialTheme.colorScheme.surface
+    val shape = COMPACT_ALERT_SHAPE
+    val panel = if (useGlass) {
+        // A modal needs a denser tint than the navigation bar to keep text readable over artwork.
+        Modifier.liquidGlass(shape, surfaceTint = surface.copy(alpha = if (surface.luminance() > 0.5f) 0.82f else 0.74f))
+    } else {
+        val fill = if (reduceDynamicBlur || !frosted) {
+            Modifier.background(surface)
+        } else {
+            Modifier.optimizedHazeEffect(hazeState, style = HazeMaterials.regular(surface))
+        }
+        Modifier.iosMenuShadow(shape)
+            .clip(shape)
+            .then(fill)
+            .border(GLASS_EDGE_WIDTH, iosMenuColors().rim, shape)
+    }
 
     Box(
         modifier = Modifier
@@ -985,17 +1003,8 @@ internal fun AlertScaffold(
         Column(
             modifier = Modifier
                 .width(COMPACT_ALERT_WIDTH)
+                .then(panel)
                 .clip(shape)
-                .then(
-                    if (reduceDynamicBlur || !frosted) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
-                    } else {
-                        Modifier.optimizedHazeEffect(
-                            state = hazeState,
-                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
-                        )
-                    },
-                )
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
