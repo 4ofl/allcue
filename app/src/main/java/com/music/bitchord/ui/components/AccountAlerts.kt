@@ -568,6 +568,7 @@ fun WebDavConflictAlert(
                         .heightIn(min = ACTION_HEIGHT)
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        .liquidGlassRim(RoundedCornerShape(12.dp))
                         .toggleable(value = applyToAll, role = Role.Switch, onValueChange = onApplyToAllChange)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -836,7 +837,9 @@ internal fun CompactAlertField(
             value = value,
             onValueChange = onValueChange,
             placeholder = placeholder,
-            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = label },
+            modifier = Modifier
+                .liquidGlassRim(RoundedCornerShape(11.dp))
+                .semantics(mergeDescendants = true) { contentDescription = label },
             enabled = enabled,
             isPassword = isPassword,
             container = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
@@ -925,6 +928,7 @@ internal fun CompactAlertButton(
     destructive: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(22.dp)
     val background = if (primary && enabled) colors.primary else colors.onSurface.copy(alpha = 0.08f)
     val foreground = when {
         !enabled -> colors.onSurface.copy(alpha = 0.38f)
@@ -935,8 +939,9 @@ internal fun CompactAlertButton(
     Box(
         modifier = modifier
             .heightIn(min = ACTION_HEIGHT)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(shape)
             .background(background)
+            .liquidGlassRim(shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
